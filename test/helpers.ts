@@ -25,3 +25,18 @@ export function sampleInput(overrides: Partial<IngestInput> = {}): IngestInput {
     ...overrides,
   };
 }
+
+export function nextMessage(ws: WebSocket, timeoutMs = 1000): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      ws.removeEventListener("message", onMessage);
+      reject(new Error("timed out waiting for websocket message"));
+    }, timeoutMs);
+    function onMessage(e: MessageEvent): void {
+      clearTimeout(timer);
+      ws.removeEventListener("message", onMessage);
+      resolve(typeof e.data === "string" && e.data.startsWith("{") ? JSON.parse(e.data) : e.data);
+    }
+    ws.addEventListener("message", onMessage);
+  });
+}

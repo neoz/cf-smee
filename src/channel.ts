@@ -7,6 +7,8 @@ import {
   type EventSummary,
   type IngestInput,
   type IngestResult,
+  type ReplayResult,
+  type ServerMessage,
   type StoredEvent,
 } from "./types";
 
@@ -33,7 +35,85 @@ function toBase64(buf: ArrayBuffer): string {
 export class Channel extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     this.createSchema();
+  }
+
+  async fetch(req: Request): Promise<Response> {
+    if (!(await this.exists())) return new Response("not found", { status: 404 });
+    if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("expected websocket", { status: 426 });
+    }
+    const role = new URL(req.url).searchParams.get("role");
+    if (role !== "forwarder" && role !== "viewer") return new Response("bad role", { status: 400 });
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server, [role]);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (typeof message !== "string") return;
+    let msg: { type?: unknown; id?: unknown };
+    try {
+      msg = JSON.parse(message);
+    } catch {
+      return;
+    }
+    if (msg === null || typeof msg !== "object" || !this.ctx.getTags(ws).includes("forwarder")) return;
+    if (msg.type === "hello") {
+      const rows = this.ctx.storage.sql
+        .exec<EventRow>(
+          "SELECT * FROM events WHERE delivered = 0 AND received_at >= ? ORDER BY id ASC",
+          Date.now() - RETENTION_MS,
+        )
+        .toArray();
+      for (const row of rows) this.send(ws, this.toEventMessage(row, false));
+    } else if (msg.type === "ack" && typeof msg.id === "number") {
+      const cursor = this.ctx.storage.sql.exec(
+        "UPDATE events SET delivered = 1 WHERE id = ? AND delivered = 0",
+        msg.id,
+      );
+      if (cursor.rowsWritten > 0) this.notifyViewers(msg.id);
+    }
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    ws.close(1000);
+  }
+
+  private send(ws: WebSocket, msg: ServerMessage): void {
+    try {
+      ws.send(JSON.stringify(msg));
+    } catch {
+      // A dead socket must not break delivery to the others.
+    }
+  }
+
+  private broadcast(tag: "forwarder" | "viewer", msg: ServerMessage): void {
+    for (const ws of this.ctx.getWebSockets(tag)) this.send(ws, msg);
+  }
+
+  private getRow(id: number): EventRow | undefined {
+    return this.ctx.storage.sql.exec<EventRow>("SELECT * FROM events WHERE id = ?", id).toArray()[0];
+  }
+
+  private notifyViewers(id: number): void {
+    const row = this.getRow(id);
+    if (row) this.broadcast("viewer", { type: "notify", event: this.toSummary(row) });
+  }
+
+  private toEventMessage(r: EventRow, replay: boolean): ServerMessage {
+    return {
+      type: "event",
+      id: r.id,
+      receivedAt: r.received_at,
+      method: r.method,
+      path: r.path,
+      query: r.query,
+      headers: JSON.parse(r.headers),
+      body: toBase64(r.body),
+      replay,
+    };
   }
 
   private createSchema(): void {
@@ -87,7 +167,24 @@ export class Channel extends DurableObject<Env> {
     return "ok";
   }
 
-  private async onInserted(_id: number): Promise<void> {}
+  private async onInserted(id: number): Promise<void> {
+    const row = this.getRow(id);
+    if (!row) return;
+    this.broadcast("forwarder", this.toEventMessage(row, false));
+    this.broadcast("viewer", { type: "notify", event: this.toSummary(row) });
+  }
+
+  async replay(id: number): Promise<ReplayResult> {
+    const row = this.getRow(id);
+    if (!row) return "not_found";
+    if (this.ctx.getWebSockets("forwarder").length > 0) {
+      this.broadcast("forwarder", this.toEventMessage(row, true));
+      return "sent";
+    }
+    this.ctx.storage.sql.exec("UPDATE events SET delivered = 0 WHERE id = ?", id);
+    this.notifyViewers(id);
+    return "queued";
+  }
 
   async listEvents(): Promise<EventSummary[]> {
     const cutoff = Date.now() - RETENTION_MS;
@@ -120,9 +217,18 @@ export class Channel extends DurableObject<Env> {
 
   async clearEvents(): Promise<void> {
     this.ctx.storage.sql.exec("DELETE FROM events");
+    this.broadcast("viewer", { type: "cleared" });
   }
 
   async destroy(): Promise<void> {
+    this.broadcast("viewer", { type: "deleted" });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.close(1000, "channel deleted");
+      } catch {
+        // Already closed.
+      }
+    }
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     // The instance stays alive after deleteAll, so restore the empty schema.
