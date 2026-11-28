@@ -85,6 +85,28 @@ describe("Channel storage", () => {
     expect(alarm).not.toBeNull();
   });
 
+  it("hides expired but unpurged events from getEvent", async () => {
+    const { stub } = await channelStub();
+    await stub.ingest(sampleInput());
+    const [{ id }] = await stub.listEvents();
+    await runInDurableObject(stub, (_i, state) => {
+      state.storage.sql.exec("UPDATE events SET received_at = ? WHERE id = ?", Date.now() - RETENTION_MS - 1, id);
+    });
+    expect(await stub.getEvent(id)).toBeNull();
+  });
+
+  it("does not count expired rows toward the event cap", async () => {
+    const { stub } = await channelStub();
+    await runInDurableObject(stub, (_i, state) => {
+      const old = Date.now() - RETENTION_MS - 1;
+      for (let i = 0; i < MAX_EVENTS; i++) {
+        state.storage.sql.exec("INSERT INTO events (received_at, method, path, query, headers, body) VALUES (?, 'POST', '/', '', '{}', x'00')", old);
+      }
+    });
+    expect(await stub.ingest(sampleInput())).toBe("ok");
+    expect(await stub.listEvents()).toHaveLength(1);
+  });
+
   it("clears events", async () => {
     const { stub } = await channelStub();
     await stub.ingest(sampleInput());

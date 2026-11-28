@@ -147,6 +147,7 @@ export class Channel extends DurableObject<Env> {
   async ingest(input: IngestInput): Promise<IngestResult> {
     if (!(await this.exists())) return "not_found";
     const sql = this.ctx.storage.sql;
+    sql.exec("DELETE FROM events WHERE received_at < ?", Date.now() - RETENTION_MS);
     const { n } = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM events").one();
     if (n >= MAX_EVENTS) return "full";
     const { id } = sql
@@ -196,7 +197,7 @@ export class Channel extends DurableObject<Env> {
 
   async getEvent(id: number): Promise<StoredEvent | null> {
     const row = this.ctx.storage.sql
-      .exec<EventRow>("SELECT * FROM events WHERE id = ?", id)
+      .exec<EventRow>("SELECT * FROM events WHERE id = ? AND received_at >= ?", id, Date.now() - RETENTION_MS)
       .toArray()[0];
     if (!row) return null;
     let bodyText: string | null = null;
