@@ -1,0 +1,69 @@
+import { env } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { isAuthorized } from "../src/auth";
+import { extractHints, filterHeaders } from "../src/headers";
+import { isChannelId, newChannelId } from "../src/ids";
+
+describe("channel ids", () => {
+  it("generates 22 char base64url ids that are unique", () => {
+    const id = newChannelId();
+    expect(id).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    const ids = new Set(Array.from({ length: 100 }, () => newChannelId()));
+    expect(ids.size).toBe(100);
+  });
+
+  it("validates ids", () => {
+    expect(isChannelId(newChannelId())).toBe(true);
+    expect(isChannelId("../etc")).toBe(false);
+    expect(isChannelId("")).toBe(false);
+    expect(isChannelId("a".repeat(23))).toBe(false);
+  });
+});
+
+describe("isAuthorized", () => {
+  const req = (url: string, authorization?: string) =>
+    new Request(url, authorization ? { headers: { authorization } } : {});
+
+  it("accepts a correct bearer token", async () => {
+    expect(await isAuthorized(req("https://x/", "Bearer test-token"), env)).toBe(true);
+  });
+
+  it("rejects wrong, missing and non-bearer credentials", async () => {
+    expect(await isAuthorized(req("https://x/", "Bearer wrong"), env)).toBe(false);
+    expect(await isAuthorized(req("https://x/"), env)).toBe(false);
+    expect(await isAuthorized(req("https://x/", "Basic test-token"), env)).toBe(false);
+  });
+
+  it("accepts the query token only when allowed", async () => {
+    const r = req("https://x/?token=test-token");
+    expect(await isAuthorized(r, env)).toBe(false);
+    expect(await isAuthorized(r, env, { allowQuery: true })).toBe(true);
+  });
+});
+
+describe("headers", () => {
+  it("filters infrastructure headers", () => {
+    const h = new Headers({
+      Host: "example.com",
+      "Content-Length": "5",
+      "CF-Ray": "abc",
+      "CF-Connecting-IP": "1.2.3.4",
+      "X-Forwarded-For": "1.2.3.4",
+      "X-Real-IP": "1.2.3.4",
+      "CDN-Loop": "cloudflare",
+      Connection: "keep-alive",
+      "X-GitHub-Event": "push",
+      "X-Hub-Signature-256": "sha256=abc",
+    });
+    expect(filterHeaders(h)).toEqual({
+      "x-github-event": "push",
+      "x-hub-signature-256": "sha256=abc",
+    });
+  });
+
+  it("extracts truncated hints for known headers only", () => {
+    expect(
+      extractHints({ "x-github-event": "push", "user-agent": "u".repeat(150), "x-other": "1" }),
+    ).toEqual({ "x-github-event": "push", "user-agent": "u".repeat(100) });
+  });
+});
