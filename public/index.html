@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cf-smee</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <h1>cf-smee</h1>
+  <form id="token-form" class="panel hidden">
+    <h2>Admin token</h2>
+    <div class="row">
+      <input id="token-input" class="grow" type="password" placeholder="ADMIN_TOKEN" autocomplete="off">
+      <button type="submit">Save</button>
+    </div>
+  </form>
+  <div id="app">
+    <form id="new-form" class="panel">
+      <h2>New channel</h2>
+      <div class="row">
+        <input id="new-label" class="grow" type="text" placeholder="Label (optional)" maxlength="100">
+        <button type="submit">Create</button>
+      </div>
+    </form>
+    <div class="panel">
+      <h2>Channels</h2>
+      <div id="error" class="error"></div>
+      <div id="list"></div>
+    </div>
+  </div>
+</main>
+<script src="/common.js"></script>
+<script src="/home.js"></script>
+</body>
+</html>
