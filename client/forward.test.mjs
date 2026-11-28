@@ -1,0 +1,133 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import crypto from "node:crypto";
+import { buildTargetUrl, forwardEvent, shouldHandle, backoffMs } from "./forward.mjs";
+
+function startServer() {
+  const received = [];
+  const status = { code: 200 };
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      received.push({
+        method: req.method,
+        url: req.url,
+        headers: req.headers,
+        body: Buffer.concat(chunks),
+      });
+      res.statusCode = status.code;
+      res.end("ok");
+    });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      resolve({
+        received,
+        status,
+        target: `http://127.0.0.1:${server.address().port}`,
+        close: () => new Promise((r) => server.close(r)),
+      });
+    });
+  });
+}
+
+const makeEvent = (over) => ({
+  id: 1,
+  method: "POST",
+  path: "/github",
+  query: "x=1",
+  headers: {},
+  body: "",
+  replay: false,
+  ...over,
+});
+
+test("buildTargetUrl joins target, path and query", () => {
+  assert.equal(buildTargetUrl("http://localhost:3000/", "/github", "x=1"), "http://localhost:3000/github?x=1");
+  assert.equal(buildTargetUrl("http://localhost:3000/hook?a=1", "", "b=2"), "http://localhost:3000/hook?a=1&b=2");
+  assert.equal(buildTargetUrl("http://localhost:3000/hook", "", ""), "http://localhost:3000/hook");
+});
+
+test("forwards raw bytes so an HMAC signature still matches", async (t) => {
+  const s = await startServer();
+  t.after(s.close);
+  const raw = Buffer.from(JSON.stringify({ a: 1, b: [1, 2] }, null, 4));
+  const sig = "sha256=" + crypto.createHmac("sha256", "s3cret").update(raw).digest("hex");
+  const r = await forwardEvent(
+    makeEvent({ headers: { "x-hub-signature-256": sig, "x-custom": "yes", "content-type": "application/json" }, body: raw.toString("base64") }),
+    s.target,
+  );
+  assert.deepEqual(r, { ok: true, status: 200 });
+  const got = s.received[0];
+  assert.equal(got.method, "POST");
+  assert.equal(got.url, "/github?x=1");
+  assert.equal(got.headers["x-custom"], "yes");
+  const recomputed = "sha256=" + crypto.createHmac("sha256", "s3cret").update(got.body).digest("hex");
+  assert.equal(got.headers["x-hub-signature-256"], recomputed);
+});
+
+test("binary body arrives byte-identical", async (t) => {
+  const s = await startServer();
+  t.after(s.close);
+  const bin = Buffer.from([0xff, 0x00, 0xfe]);
+  await forwardEvent(makeEvent({ body: bin.toString("base64") }), s.target);
+  assert.deepEqual(s.received[0].body, bin);
+});
+
+test("empty body is forwarded without a payload", async (t) => {
+  const s = await startServer();
+  t.after(s.close);
+  const r = await forwardEvent(makeEvent({ body: "" }), s.target);
+  assert.equal(r.status, 200);
+  assert.equal(s.received[0].body.length, 0);
+});
+
+test("GET with a body does not throw", async (t) => {
+  const s = await startServer();
+  t.after(s.close);
+  const r = await forwardEvent(makeEvent({ method: "GET", body: Buffer.from("x").toString("base64") }), s.target);
+  assert.equal(r.ok, true);
+  assert.equal(s.received[0].method, "GET");
+});
+
+test("HTTP 500 from the target still counts as ok", async (t) => {
+  const s = await startServer();
+  t.after(s.close);
+  s.status.code = 500;
+  assert.deepEqual(await forwardEvent(makeEvent(), s.target), { ok: true, status: 500 });
+});
+
+test("closed target port reports a network error", async () => {
+  const s = await startServer();
+  await s.close();
+  const r = await forwardEvent(makeEvent(), s.target);
+  assert.equal(r.ok, false);
+  assert.ok(r.error);
+});
+
+test("headers that fetch rejects are dropped instead of failing the event", async (t) => {
+  const s = await startServer();
+  t.after(s.close);
+  const r = await forwardEvent(
+    makeEvent({ headers: { "bad name": "x", "x-bad-value": "a\nb", "x-good": "1" } }),
+    s.target,
+  );
+  assert.deepEqual(r, { ok: true, status: 200 });
+  assert.equal(s.received[0].headers["x-good"], "1");
+  assert.equal(s.received[0].headers["x-bad-value"], undefined);
+});
+
+test("shouldHandle dedups except for replays", () => {
+  const seen = new Set();
+  assert.equal(shouldHandle(seen, { id: 1, replay: false }), true);
+  assert.equal(shouldHandle(seen, { id: 1, replay: false }), false);
+  assert.equal(shouldHandle(seen, { id: 1, replay: true }), true);
+});
+
+test("backoffMs doubles and caps at 30s", () => {
+  assert.equal(backoffMs(0), 1000);
+  assert.equal(backoffMs(3), 8000);
+  assert.equal(backoffMs(10), 30000);
+});

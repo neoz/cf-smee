@@ -1,0 +1,74 @@
+#!/usr/bin/env node
+import { parseArgs } from "node:util";
+import WebSocket from "ws";
+import { forwardEvent, shouldHandle, backoffMs } from "./forward.mjs";
+
+const { values } = parseArgs({
+  options: {
+    url: { type: "string" },
+    target: { type: "string" },
+    token: { type: "string" },
+  },
+});
+const token = values.token ?? process.env.CF_SMEE_TOKEN;
+const { url, target } = values;
+
+if (!url || !target || !token) {
+  console.error("Usage: cf-smee --url <wss://host/ws/channelId> --target <http://localhost:3000> [--token <token> | CF_SMEE_TOKEN]");
+  process.exit(1);
+}
+
+const seen = new Set();
+let attempts = 0;
+let queue = Promise.resolve();
+
+const log = (msg) => console.log(`${new Date().toISOString()} ${msg}`);
+
+async function handleEvent(ws, event) {
+  const result = await forwardEvent(event, target);
+  const prefix = event.replay ? "[replay] " : "";
+  log(`${prefix}${event.method} ${event.path} -> ${result.ok ? result.status : result.error}`);
+  if (result.ok && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: "ack", id: event.id }));
+  }
+}
+
+function connect() {
+  const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${token}` } });
+  let pingTimer;
+  let closed = false;
+
+  const onDown = (reason) => {
+    if (closed) return;
+    closed = true;
+    clearInterval(pingTimer);
+    const delay = backoffMs(attempts++);
+    log(`disconnected (${reason}); reconnecting in ${delay} ms`);
+    setTimeout(connect, delay);
+  };
+
+  ws.on("open", () => {
+    attempts = 0;
+    log("connected");
+    ws.send(JSON.stringify({ type: "hello" }));
+    pingTimer = setInterval(() => ws.send("ping"), 30_000);
+  });
+
+  ws.on("message", (data) => {
+    const text = data.toString();
+    if (text === "pong") return;
+    let msg;
+    try {
+      msg = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (msg.type !== "event" || !shouldHandle(seen, msg)) return;
+    queue = queue.then(() => handleEvent(ws, msg)).catch((err) => log(`error: ${err.message}`));
+  });
+
+  ws.on("close", (code) => onDown(`closed ${code}`));
+  ws.on("error", (err) => onDown(err.message));
+}
+
+connect();
