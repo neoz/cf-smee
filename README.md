@@ -1,0 +1,186 @@
+# cf-smee
+
+A private, self-hosted webhook relay in the spirit of [smee.io](https://smee.io), running entirely on the Cloudflare Workers **free plan**.
+
+External services (GitHub, Stripe, ...) send webhooks to a public URL on your Worker. The Worker stores each request for 24 hours and pushes it in real time to a small CLI on your machine, which replays it against your local server. Unlike smee.io, payloads are only readable with your secret token, and the request body is forwarded **byte for byte**, so signature checks (`x-hub-signature-256`, `stripe-signature`, ...) pass on localhost.
+
+```
+Provider --POST /c/<channel>--> Worker --> Channel Durable Object (SQLite, 24h)
+                                                 |  hibernatable WebSocket
+                                                 v
+                              node client/cf-smee.mjs --> http://localhost:3000
+```
+
+## Features
+
+- One public ingest URL per channel; create as many channels as you like (for example one per project).
+- 24-hour retention. If the client is offline when a webhook arrives, the client receives it on its next connection (catch-up).
+- The client acknowledges each event. An event is marked delivered only after your local server has responded.
+- Web UI for listing channels, browsing the last 24 hours of events, inspecting headers and body, replaying an event, and clearing a channel.
+- Idle connections cost almost nothing, because the Durable Object sleeps between events (WebSocket Hibernation API).
+
+## Requirements
+
+- A Cloudflare account (the free plan is enough).
+- Node.js 20 or newer.
+
+## Deploy
+
+1. Install dependencies:
+
+   ```sh
+   npm install
+   ```
+
+2. Log in to Cloudflare:
+
+   ```sh
+   npx wrangler login
+   ```
+
+3. Deploy the Worker:
+
+   ```sh
+   npm run deploy
+   ```
+
+   On the first deploy Wrangler may ask you to register a `workers.dev` subdomain. When it finishes, it prints the URL, for example `https://cf-smee.<your-subdomain>.workers.dev`.
+
+4. Set the admin token. It must be **at least 16 characters**; a long random value is recommended:
+
+   ```sh
+   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+   npx wrangler secret put ADMIN_TOKEN
+   ```
+
+   Paste the generated value when prompted and keep it somewhere safe; you need it for the web UI and the client. Until the secret is set, or if it is shorter than 16 characters, every authenticated request is rejected with 401 and the Worker logs an error.
+
+To update later, run `npm run deploy` again. The secret is kept.
+
+## Usage
+
+### 1. Create a channel
+
+Open `https://cf-smee.<your-subdomain>.workers.dev/` in a browser, enter the admin token (it is stored in this browser's `localStorage`), and click "New channel".
+
+Or use the API:
+
+```sh
+curl -X POST https://cf-smee.<your-subdomain>.workers.dev/api/channels \
+  -H "Authorization: Bearer <ADMIN_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"label":"my-project"}'
+```
+
+The response contains:
+
+- `ingestUrl`: the public URL to give to the webhook provider, `https://.../c/<channel>`.
+- `wsUrl`: the URL the client connects to, `wss://.../ws/<channel>`.
+- `command`: a ready-to-run client command.
+
+### 2. Point the provider at the ingest URL
+
+Use `ingestUrl` as the webhook URL in GitHub, Stripe, and so on. It does not contain the token, and it can only be used to send webhooks, not to read them.
+
+Sub-paths are kept. A webhook sent to `https://.../c/<channel>/github` is forwarded to `<target>/github`, so one channel can feed several local endpoints.
+
+### 3. Run the client
+
+```sh
+cd client
+npm install        # first time only
+cd ..
+```
+
+Then, on macOS or Linux:
+
+```sh
+CF_SMEE_TOKEN=<ADMIN_TOKEN> node client/cf-smee.mjs \
+  --url wss://cf-smee.<your-subdomain>.workers.dev/ws/<channel> \
+  --target http://localhost:3000
+```
+
+On Windows (PowerShell):
+
+```powershell
+$env:CF_SMEE_TOKEN = "<ADMIN_TOKEN>"
+node client/cf-smee.mjs --url wss://cf-smee.<your-subdomain>.workers.dev/ws/<channel> --target http://localhost:3000
+```
+
+You can also pass `--token <ADMIN_TOKEN>` instead of the environment variable, but it then shows up in your shell history and process list.
+
+The client:
+
+- forwards each event with its original method, headers, query string, and exact body bytes, and logs one line per event, for example `2026-11-28T10:00:00.000Z POST /github -> 200`;
+- acknowledges an event once the target answers with any HTTP status, including 4xx and 5xx. If the target is unreachable, the event stays undelivered and is sent again on the next connection, or when you replay it;
+- reconnects automatically with backoff (1 s, growing to 30 s), and reconnects if the connection goes silent for 70 s;
+- receives everything it missed while offline when it reconnects.
+
+### 4. Inspect and replay
+
+Open `https://.../c/<channel>` (or click the channel on the home page). Events appear live. Click one to see method, path, query, headers, and body. **Replay** sends it again to the connected client; if no client is connected, the event is queued and delivered on the next connection. **Clear all** deletes the channel's events.
+
+## Local development
+
+```sh
+printf 'ADMIN_TOKEN=dev-token-0123456789\n' > .dev.vars   # gitignored; at least 16 characters
+npm run dev                                              # http://localhost:8787
+```
+
+Point the client at `ws://localhost:8787/ws/<channel>`.
+
+Tests and type checks:
+
+```sh
+npm test               # Worker and Durable Object tests (no ports used)
+npm run typecheck
+cd client && npm test  # client tests
+```
+
+If port 8787 stays busy after a dev session, a `wrangler dev` process is still running. Stopping only `workerd.exe` is not enough, because Wrangler starts it again. On Windows, stop the whole process tree:
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLine -match 'wrangler' | ForEach-Object { taskkill /PID $_.ProcessId /T /F }
+```
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Retention | 24 hours |
+| Max body size | 1 MiB (larger requests get 413) |
+| Max stored events per channel | 500 (further webhooks get 429 until old ones expire; stored events are never evicted) |
+
+The Cloudflare free plan allows 100,000 Worker requests and 100,000 Durable Object requests per day. Each webhook uses about one of each.
+
+## Security notes
+
+- Anyone who knows an ingest URL can **send** webhooks to that channel, but nothing can be **read** without the admin token. Channel IDs are random (128 bits), and requests to unknown channels return 404 without creating any storage.
+- If an ingest URL leaks, create a new channel, update the provider, and delete the old channel.
+- The browser cannot send headers on a WebSocket, so the web UI passes the token as `?token=` on the viewer socket only. That URL can appear in your own Worker logs if you enable logging. Every other route requires `Authorization: Bearer`.
+- HTML pages are served with a strict Content-Security-Policy.
+
+## Known limitations
+
+- Delivery is at least once. With several clients connected, or after a replay, your local handler can receive the same event more than once.
+- An event whose target was unreachable is retried only on reconnect or by manual replay, not on a timer.
+- A flood of webhooks to a leaked ingest URL can still use up the daily request quota. The 500-event cap protects storage, not requests.
+
+## API reference
+
+Every `/api` route requires `Authorization: Bearer <ADMIN_TOKEN>`.
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/channels` | List channels |
+| `POST /api/channels` | Create a channel. Body `{"label": "..."}` (optional) |
+| `DELETE /api/channels/:id` | Delete a channel and its events |
+| `GET /api/channels/:id/events` | List events from the last 24 hours |
+| `GET /api/channels/:id/events/:eventId` | Get one event, including headers and body |
+| `POST /api/channels/:id/events/:eventId/replay` | Replay an event. Returns `{"result": "sent"}` or `{"result": "queued"}` |
+| `DELETE /api/channels/:id/events` | Clear all events |
+| any method except GET on `/c/:id[/...]` | Public ingest |
+| `GET /ws/:id` | Client (forwarder) WebSocket |
+| `GET /ws/:id/view?token=...` | Web UI (viewer) WebSocket |
+
+Design notes: `docs/superpowers/specs/2026-11-28-cf-smee-design.md`.
