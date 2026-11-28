@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isAuthorized } from "../src/auth";
 import { extractHints, filterHeaders } from "../src/headers";
 import { isChannelId, newChannelId } from "../src/ids";
@@ -40,6 +40,24 @@ describe("isAuthorized", () => {
     expect(await isAuthorized(r, { ...env, ADMIN_TOKEN: "" })).toBe(false);
     const short = "short-secret";
     expect(await isAuthorized(req("https://x/", `Bearer ${short}`), { ...env, ADMIN_TOKEN: short })).toBe(false);
+  });
+
+  it("logs a weak or missing secret once per isolate and still rejects", async () => {
+    vi.resetModules();
+    const fresh = await import("../src/auth");
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const r = req("https://x/", "Bearer short-secret");
+      expect(await fresh.isAuthorized(r, { ...env, ADMIN_TOKEN: "short-secret" })).toBe(false);
+      expect(await fresh.isAuthorized(r, { ...env, ADMIN_TOKEN: "short-secret" })).toBe(false);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(String(spy.mock.calls[0][0])).toContain("ADMIN_TOKEN");
+      spy.mockClear();
+      expect(await fresh.isAuthorized(req("https://x/", "Bearer test-token-0123456789"), env)).toBe(true);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("rejects an empty query token even with an empty secret", async () => {
