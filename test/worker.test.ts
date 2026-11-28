@@ -156,6 +156,14 @@ describe("auth", () => {
     expect(res.status).toBe(401);
   });
 
+  it("rejects the viewer socket without a token or with a wrong one", async () => {
+    const ch = await createChannel();
+    const up = { Upgrade: "websocket" };
+    expect((await SELF.fetch(`https://example.com/ws/${ch.id}/view`, { headers: up })).status).toBe(401);
+    const wrong = await SELF.fetch(`https://example.com/ws/${ch.id}/view?token=wrong-token-0123456789`, { headers: up });
+    expect(wrong.status).toBe(401);
+  });
+
   it("accepts the query token only on the viewer socket", async () => {
     const ch = await createChannel();
     const up = { Upgrade: "websocket" };
