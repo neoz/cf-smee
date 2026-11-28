@@ -75,7 +75,7 @@ describe("Channel forwarder socket", () => {
     expect(await nextMessage(ws)).toEqual({ type: "backlog", last: b.id, more: false });
   });
 
-  it("pages a large backlog and continues after the given id", async () => {
+  it("pages a large backlog within the frame budget and continues after the given id", async () => {
     const { stub } = await channelStub();
     for (let i = 0; i < 9; i++) {
       expect(await stub.ingest(sampleInput({ body: new Uint8Array(MAX_BODY_BYTES).fill(i).buffer }))).toBe("ok");
@@ -83,19 +83,26 @@ describe("Channel forwarder socket", () => {
     const ids = (await stub.listEvents()).map((e) => e.id).reverse();
     const ws = await open(stub, "forwarder");
 
-    const first = untilBacklog(ws);
-    ws.send(JSON.stringify({ type: "hello" }));
-    const page1 = await first;
-    const events1 = page1.slice(0, -1);
-    expect(events1.length).toBe(Math.ceil(BACKLOG_PAGE_BYTES / MAX_BODY_BYTES));
-    expect(events1.map((m) => m.id)).toEqual(ids.slice(0, events1.length));
-    expect(page1.at(-1)).toEqual({ type: "backlog", last: events1.at(-1).id, more: true });
-
-    const second = untilBacklog(ws);
-    ws.send(JSON.stringify({ type: "hello", after: page1.at(-1).last }));
-    const page2 = await second;
-    expect(page2.slice(0, -1).map((m) => m.id)).toEqual(ids.slice(events1.length));
-    expect(page2.at(-1)).toEqual({ type: "backlog", last: ids[8], more: false });
+    const pages: any[][] = [];
+    let after = 0;
+    for (;;) {
+      const page = untilBacklog(ws);
+      ws.send(JSON.stringify(after === 0 ? { type: "hello" } : { type: "hello", after }));
+      const msgs = await page;
+      const backlog = msgs.at(-1);
+      const events = msgs.slice(0, -1);
+      expect(events.length).toBeGreaterThan(0);
+      // Re-serialising a parsed frame yields the same string the server sent.
+      const frameBytes = events.reduce((n, m) => n + JSON.stringify(m).length, 0);
+      expect(frameBytes).toBeLessThanOrEqual(BACKLOG_PAGE_BYTES);
+      expect(backlog).toEqual({ type: "backlog", last: events.at(-1).id, more: backlog.more });
+      pages.push(events);
+      if (!backlog.more) break;
+      expect(pages.length).toBeLessThan(ids.length);
+      after = backlog.last;
+    }
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.flat().map((m) => m.id)).toEqual(ids);
   }, 30_000);
 
   it("answers hello with an empty backlog when nothing is pending", async () => {

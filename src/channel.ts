@@ -87,7 +87,8 @@ export class Channel extends DurableObject<Env> {
   }
 
   // Sends undelivered events with id > after, one page at a time: sent frames
-  // stay buffered in memory, so a full backlog must not go out in one go.
+  // stay buffered in memory, so a full backlog must not go out in one go. The
+  // page budget counts serialized frame length; the first row always goes out.
   private sendBacklog(ws: WebSocket, after: number): void {
     const cursor = this.ctx.storage.sql.exec<EventRow>(
       `SELECT ${EVENT_COLUMNS} FROM events WHERE delivered = 0 AND received_at >= ? AND id > ? ORDER BY id ASC`,
@@ -98,21 +99,26 @@ export class Channel extends DurableObject<Env> {
     let bytes = 0;
     let more = false;
     for (const row of cursor) {
-      if (bytes >= BACKLOG_PAGE_BYTES) {
+      // A queued replay must be forwarded even by a client that already handled it.
+      const frame = JSON.stringify(this.toEventMessage(row, row.requeued === 1));
+      if (bytes > 0 && bytes + frame.length > BACKLOG_PAGE_BYTES) {
         more = true;
         break;
       }
-      // A queued replay must be forwarded even by a client that already handled it.
-      this.send(ws, this.toEventMessage(row, row.requeued === 1));
+      this.sendFrame(ws, frame);
       last = row.id;
-      bytes += row.size;
+      bytes += frame.length;
     }
     this.send(ws, { type: "backlog", last, more });
   }
 
   private send(ws: WebSocket, msg: ServerMessage): void {
+    this.sendFrame(ws, JSON.stringify(msg));
+  }
+
+  private sendFrame(ws: WebSocket, frame: string): void {
     try {
-      ws.send(JSON.stringify(msg));
+      ws.send(frame);
     } catch {
       // A dead socket must not break delivery to the others.
     }
