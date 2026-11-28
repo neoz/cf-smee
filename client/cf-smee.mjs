@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import WebSocket from "ws";
-import { forwardEvent, classify, backoffMs, nextHello } from "./forward.mjs";
+import { forwardEvent, classify, backoffMs, nextHello, isStale } from "./forward.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -48,6 +48,7 @@ function connect() {
   let closed = false;
   // Id after which the latest hello on this connection asked for events.
   let cursor = 0;
+  let lastMessageAt = Date.now();
 
   const onDown = (reason) => {
     if (closed) return;
@@ -62,10 +63,15 @@ function connect() {
     attempts = 0;
     log("connected");
     ws.send(JSON.stringify({ type: "hello" }));
-    pingTimer = setInterval(() => ws.send("ping"), 30_000);
+    lastMessageAt = Date.now();
+    pingTimer = setInterval(() => {
+      if (isStale(lastMessageAt, Date.now())) return ws.terminate();
+      ws.send("ping");
+    }, 30_000);
   });
 
   ws.on("message", (data) => {
+    lastMessageAt = Date.now();
     const text = data.toString();
     if (text === "pong") return;
     let msg;

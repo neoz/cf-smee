@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import crypto from "node:crypto";
-import { buildTargetUrl, forwardEvent, classify, backoffMs, nextHello } from "./forward.mjs";
+import { buildTargetUrl, forwardEvent, classify, backoffMs, nextHello, isStale } from "./forward.mjs";
 
 function startServer() {
   const received = [];
@@ -173,4 +173,11 @@ test("nextHello refuses a backlog reply that does not advance the cursor", () =>
   assert.equal(nextHello({ type: "backlog", last: 17, more: true }, 17), null);
   assert.equal(nextHello({ type: "backlog", last: 5, more: true }, 17), null);
   assert.deepEqual(nextHello({ type: "backlog", last: 18, more: true }, 17), { type: "hello", after: 18 });
+});
+
+test("isStale reports a socket silent for longer than the timeout", () => {
+  assert.equal(isStale(1000, 1000 + 70_000), false);
+  assert.equal(isStale(1000, 1000 + 70_001), true);
+  assert.equal(isStale(1000, 1000 + 5_000), false);
+  assert.equal(isStale(1000, 1000 + 5_000, 4_000), true);
 });

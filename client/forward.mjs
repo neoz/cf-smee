@@ -56,3 +56,8 @@ export function nextHello(msg, cursor) {
 export function backoffMs(attempt) {
   return Math.min(1000 * 2 ** attempt, 30000);
 }
+
+// A half-open socket never errors or closes; silence past the timeout is the only signal.
+export function isStale(lastMessageAt, now, timeoutMs = 70_000) {
+  return now - lastMessageAt > timeoutMs;
+}
