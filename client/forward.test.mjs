@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import crypto from "node:crypto";
-import { buildTargetUrl, forwardEvent, shouldHandle, backoffMs } from "./forward.mjs";
+import { buildTargetUrl, forwardEvent, classify, backoffMs } from "./forward.mjs";
 
 function startServer() {
   const received = [];
@@ -119,11 +119,41 @@ test("headers that fetch rejects are dropped instead of failing the event", asyn
   assert.equal(s.received[0].headers["x-bad-value"], undefined);
 });
 
-test("shouldHandle dedups except for replays", () => {
-  const seen = new Set();
-  assert.equal(shouldHandle(seen, { id: 1, replay: false }), true);
-  assert.equal(shouldHandle(seen, { id: 1, replay: false }), false);
-  assert.equal(shouldHandle(seen, { id: 1, replay: true }), true);
+test("classify covers every branch", () => {
+  const state = { done: new Set(), pending: new Set() };
+  assert.equal(classify(state, { id: 1, replay: false }), "forward");
+  state.pending.add(1);
+  assert.equal(classify(state, { id: 1, replay: false }), "skip");
+  state.pending.delete(1);
+  assert.equal(classify(state, { id: 1, replay: false }), "forward");
+  state.done.add(1);
+  assert.equal(classify(state, { id: 1, replay: false }), "ack");
+  assert.equal(classify(state, { id: 1, replay: true }), "forward");
+  state.pending.add(2);
+  assert.equal(classify(state, { id: 2, replay: true }), "forward");
+});
+
+test("unreachable target leaves the id out of done so redelivery is forwarded", async () => {
+  const s = await startServer();
+  await s.close();
+  const state = { done: new Set(), pending: new Set() };
+  const event = makeEvent({ id: 5 });
+  assert.equal(classify(state, event), "forward");
+  const r = await forwardEvent(event, s.target);
+  if (r.ok) state.done.add(event.id);
+  assert.equal(classify(state, event), "forward");
+});
+
+test("hop-by-hop and length headers are dropped, custom header kept", async (t) => {
+  const s = await startServer();
+  t.after(s.close);
+  const headers = { host: "example.com", "content-length": "999", connection: "close", "transfer-encoding": "chunked", "keep-alive": "timeout=5", upgrade: "websocket", expect: "100-continue", "x-custom": "kept" };
+  for (const method of ["POST", "GET"]) {
+    const r = await forwardEvent(makeEvent({ method, headers, body: Buffer.from("abc").toString("base64") }), s.target);
+    assert.deepEqual(r, { ok: true, status: 200 });
+  }
+  assert.equal(s.received[0].headers["x-custom"], "kept");
+  assert.equal(s.received[0].body.toString(), "abc");
 });
 
 test("backoffMs doubles and caps at 30s", () => {

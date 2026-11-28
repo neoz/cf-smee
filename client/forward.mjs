@@ -4,10 +4,13 @@ export function buildTargetUrl(target, path, query) {
   return url;
 }
 
+const DROPPED_HEADERS = new Set(["host", "content-length", "connection", "transfer-encoding", "keep-alive", "upgrade", "expect"]);
+
 // Build a Headers object, dropping any header that fetch refuses to accept.
 function safeHeaders(raw) {
   const headers = new Headers();
   for (const [name, value] of Object.entries(raw ?? {})) {
+    if (DROPPED_HEADERS.has(name.toLowerCase())) continue;
     try {
       headers.set(name, value);
     } catch {
@@ -34,10 +37,11 @@ export async function forwardEvent(event, target, fetchImpl = fetch) {
   }
 }
 
-export function shouldHandle(seen, event) {
-  if (seen.has(event.id) && event.replay !== true) return false;
-  seen.add(event.id);
-  return true;
+export function classify(state, event) {
+  if (event.replay === true) return "forward";
+  if (state.done.has(event.id)) return "ack";
+  if (state.pending.has(event.id)) return "skip";
+  return "forward";
 }
 
 export function backoffMs(attempt) {

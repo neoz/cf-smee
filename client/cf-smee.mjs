@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import WebSocket from "ws";
-import { forwardEvent, shouldHandle, backoffMs } from "./forward.mjs";
+import { forwardEvent, classify, backoffMs } from "./forward.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -18,18 +18,27 @@ if (!url || !target || !token) {
   process.exit(1);
 }
 
-const seen = new Set();
+const state = { done: new Set(), pending: new Set() };
 let attempts = 0;
 let queue = Promise.resolve();
 
 const log = (msg) => console.log(`${new Date().toISOString()} ${msg}`);
 
 async function handleEvent(ws, event) {
+  const action = classify(state, event);
+  if (action === "skip") return;
+  const sendAck = () => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ack", id: event.id }));
+  };
+  if (action === "ack") return sendAck();
+  state.pending.add(event.id);
   const result = await forwardEvent(event, target);
+  state.pending.delete(event.id);
   const prefix = event.replay ? "[replay] " : "";
   log(`${prefix}${event.method} ${event.path} -> ${result.ok ? result.status : result.error}`);
-  if (result.ok && ws.readyState === WebSocket.OPEN) {
-    ws.send(JSON.stringify({ type: "ack", id: event.id }));
+  if (result.ok) {
+    state.done.add(event.id);
+    sendAck();
   }
 }
 
@@ -63,7 +72,7 @@ function connect() {
     } catch {
       return;
     }
-    if (msg.type !== "event" || !shouldHandle(seen, msg)) return;
+    if (msg.type !== "event") return;
     queue = queue.then(() => handleEvent(ws, msg)).catch((err) => log(`error: ${err.message}`));
   });
 
