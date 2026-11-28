@@ -25,17 +25,31 @@ describe("isAuthorized", () => {
     new Request(url, authorization ? { headers: { authorization } } : {});
 
   it("accepts a correct bearer token", async () => {
-    expect(await isAuthorized(req("https://x/", "Bearer test-token"), env)).toBe(true);
+    expect(await isAuthorized(req("https://x/", "Bearer test-token-0123456789"), env)).toBe(true);
   });
 
   it("rejects wrong, missing and non-bearer credentials", async () => {
     expect(await isAuthorized(req("https://x/", "Bearer wrong"), env)).toBe(false);
     expect(await isAuthorized(req("https://x/"), env)).toBe(false);
-    expect(await isAuthorized(req("https://x/", "Basic test-token"), env)).toBe(false);
+    expect(await isAuthorized(req("https://x/", "Basic test-token-0123456789"), env)).toBe(false);
+  });
+
+  it("fails closed when the secret is unset, empty or short", async () => {
+    const r = req("https://x/", "Bearer test-token-0123456789");
+    expect(await isAuthorized(r, { ...env, ADMIN_TOKEN: undefined as unknown as string })).toBe(false);
+    expect(await isAuthorized(r, { ...env, ADMIN_TOKEN: "" })).toBe(false);
+    const short = "short-secret";
+    expect(await isAuthorized(req("https://x/", `Bearer ${short}`), { ...env, ADMIN_TOKEN: short })).toBe(false);
+  });
+
+  it("rejects an empty query token even with an empty secret", async () => {
+    const r = req("https://x/?token=");
+    expect(await isAuthorized(r, env, { allowQuery: true })).toBe(false);
+    expect(await isAuthorized(r, { ...env, ADMIN_TOKEN: "" }, { allowQuery: true })).toBe(false);
   });
 
   it("accepts the query token only when allowed", async () => {
-    const r = req("https://x/?token=test-token");
+    const r = req("https://x/?token=test-token-0123456789");
     expect(await isAuthorized(r, env)).toBe(false);
     expect(await isAuthorized(r, env, { allowQuery: true })).toBe(true);
   });

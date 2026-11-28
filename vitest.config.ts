@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
-      miniflare: { bindings: { ADMIN_TOKEN: "test-token" } },
+      miniflare: { bindings: { ADMIN_TOKEN: "test-token-0123456789" } },
     }),
   ],
   test: {
