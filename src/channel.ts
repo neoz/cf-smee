@@ -169,6 +169,29 @@ export class Channel extends DurableObject<Env> {
         requeued INTEGER DEFAULT 0
       )`,
     );
+    sql.exec("CREATE INDEX IF NOT EXISTS events_received_at ON events (received_at)");
+  }
+
+  // The exact row count of events, kept in meta so the cap check never scans.
+  // Every insert or delete must adjust it in the same synchronous block.
+  private eventCount(): number {
+    return Number(this.ctx.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'event_count'").one().value);
+  }
+
+  private adjustEventCount(delta: number): void {
+    if (delta !== 0) {
+      this.ctx.storage.sql.exec("UPDATE meta SET value = CAST(value AS INTEGER) + ? WHERE key = 'event_count'", delta);
+    }
+  }
+
+  // Deletes expired rows and returns how many went away. changes() counts
+  // table rows only, unlike rowsWritten which also counts index entries.
+  private purgeExpired(): number {
+    const sql = this.ctx.storage.sql;
+    sql.exec("DELETE FROM events WHERE received_at < ?", Date.now() - RETENTION_MS);
+    const deleted = sql.exec<{ n: number }>("SELECT changes() AS n").one().n;
+    this.adjustEventCount(-deleted);
+    return deleted;
   }
 
   // Tables exist only for channels created through init(); unknown ids must
@@ -187,6 +210,7 @@ export class Channel extends DurableObject<Env> {
       "INSERT OR IGNORE INTO meta (key, value) VALUES ('created_at', ?)",
       String(Date.now()),
     );
+    this.ctx.storage.sql.exec("INSERT OR IGNORE INTO meta (key, value) VALUES ('event_count', '0')");
   }
 
   async exists(): Promise<boolean> {
@@ -197,9 +221,8 @@ export class Channel extends DurableObject<Env> {
   async ingest(input: IngestInput): Promise<IngestResult> {
     if (!(await this.exists())) return "not_found";
     const sql = this.ctx.storage.sql;
-    sql.exec("DELETE FROM events WHERE received_at < ?", Date.now() - RETENTION_MS);
-    const { n } = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM events").one();
-    if (n >= MAX_EVENTS) return "full";
+    this.purgeExpired();
+    if (this.eventCount() >= MAX_EVENTS) return "full";
     const { id } = sql
       .exec<{ id: number }>(
         "INSERT INTO events (received_at, method, path, query, headers, body) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
@@ -211,6 +234,7 @@ export class Channel extends DurableObject<Env> {
         input.body,
       )
       .one();
+    this.adjustEventCount(1);
     if ((await this.ctx.storage.getAlarm()) === null) {
       await this.ctx.storage.setAlarm(input.receivedAt + RETENTION_MS);
     }
@@ -272,6 +296,7 @@ export class Channel extends DurableObject<Env> {
   async clearEvents(): Promise<void> {
     if (!this.hasSchema()) return;
     this.ctx.storage.sql.exec("DELETE FROM events");
+    this.ctx.storage.sql.exec("UPDATE meta SET value = '0' WHERE key = 'event_count'");
     this.broadcast("viewer", { type: "cleared" });
   }
 
@@ -294,7 +319,7 @@ export class Channel extends DurableObject<Env> {
   async alarm(): Promise<void> {
     if (!this.hasSchema()) return;
     const sql = this.ctx.storage.sql;
-    sql.exec("DELETE FROM events WHERE received_at < ?", Date.now() - RETENTION_MS);
+    this.purgeExpired();
     const { oldest } = sql
       .exec<{ oldest: number | null }>("SELECT MIN(received_at) AS oldest FROM events")
       .one();

@@ -122,6 +122,49 @@ describe("Channel storage", () => {
     expect(await stub.exists()).toBe(true);
   });
 
+  it("keeps the event counter in step with the table", async () => {
+    const { stub } = await channelStub();
+    const counts = () =>
+      runInDurableObject(stub, (_i, state) => {
+        const sql = state.storage.sql;
+        const counter = Number(sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'event_count'").one().value);
+        const actual = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM events").one().n;
+        return { counter, actual };
+      });
+    for (let i = 0; i < 3; i++) await stub.ingest(sampleInput());
+    expect(await counts()).toEqual({ counter: 3, actual: 3 });
+
+    // Alarm purge of an expired row.
+    const [, , oldest] = await stub.listEvents();
+    await runInDurableObject(stub, (_i, state) => {
+      state.storage.sql.exec("UPDATE events SET received_at = ? WHERE id = ?", Date.now() - RETENTION_MS - 1, oldest.id);
+    });
+    await runDurableObjectAlarm(stub);
+    expect(await counts()).toEqual({ counter: 2, actual: 2 });
+
+    // Ingest-time purge of an expired row.
+    const [, older] = await stub.listEvents();
+    await runInDurableObject(stub, (_i, state) => {
+      state.storage.sql.exec("UPDATE events SET received_at = ? WHERE id = ?", Date.now() - RETENTION_MS - 1, older.id);
+    });
+    await stub.ingest(sampleInput());
+    expect(await counts()).toEqual({ counter: 2, actual: 2 });
+
+    await stub.clearEvents();
+    expect(await counts()).toEqual({ counter: 0, actual: 0 });
+  });
+
+  it("creates an index on received_at", async () => {
+    const { stub } = await channelStub();
+    const names = await runInDurableObject(stub, (_i, state) =>
+      state.storage.sql
+        .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'events'")
+        .toArray()
+        .map((r) => r.name),
+    );
+    expect(names).toContain("events_received_at");
+  });
+
   it("destroys the channel", async () => {
     const { stub } = await channelStub();
     await stub.ingest(sampleInput());
