@@ -15,7 +15,7 @@ import {
 
 // Summary columns compute the body size in SQL so listing never loads bodies.
 const SUMMARY_COLUMNS = "id, received_at, method, path, headers, delivered, COALESCE(length(body), 0) AS size";
-const EVENT_COLUMNS = `${SUMMARY_COLUMNS}, query, body`;
+const EVENT_COLUMNS = `${SUMMARY_COLUMNS}, query, body, requeued`;
 
 interface SummaryRow extends Record<string, SqlStorageValue> {
   id: number;
@@ -30,6 +30,7 @@ interface SummaryRow extends Record<string, SqlStorageValue> {
 interface EventRow extends SummaryRow {
   query: string;
   body: ArrayBuffer;
+  requeued: number;
 }
 
 function toBase64(buf: ArrayBuffer): string {
@@ -74,7 +75,7 @@ export class Channel extends DurableObject<Env> {
       this.sendBacklog(ws, after);
     } else if (msg.type === "ack" && typeof msg.id === "number") {
       const cursor = this.ctx.storage.sql.exec(
-        "UPDATE events SET delivered = 1 WHERE id = ? AND delivered = 0",
+        "UPDATE events SET delivered = 1, requeued = 0 WHERE id = ? AND delivered = 0",
         msg.id,
       );
       if (cursor.rowsWritten > 0) this.notifyViewers(msg.id);
@@ -101,7 +102,8 @@ export class Channel extends DurableObject<Env> {
         more = true;
         break;
       }
-      this.send(ws, this.toEventMessage(row, false));
+      // A queued replay must be forwarded even by a client that already handled it.
+      this.send(ws, this.toEventMessage(row, row.requeued === 1));
       last = row.id;
       bytes += row.size;
     }
@@ -157,7 +159,8 @@ export class Channel extends DurableObject<Env> {
         query TEXT,
         headers TEXT,
         body BLOB,
-        delivered INTEGER DEFAULT 0
+        delivered INTEGER DEFAULT 0,
+        requeued INTEGER DEFAULT 0
       )`,
     );
   }
@@ -224,7 +227,7 @@ export class Channel extends DurableObject<Env> {
       this.broadcast("forwarder", this.toEventMessage(row, true));
       return "sent";
     }
-    this.ctx.storage.sql.exec("UPDATE events SET delivered = 0 WHERE id = ?", id);
+    this.ctx.storage.sql.exec("UPDATE events SET delivered = 0, requeued = 1 WHERE id = ?", id);
     this.notifyViewers(id);
     return "queued";
   }

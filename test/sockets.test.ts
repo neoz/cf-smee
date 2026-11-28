@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { newChannelId } from "../src/ids";
 import { BACKLOG_PAGE_BYTES, MAX_BODY_BYTES } from "../src/types";
@@ -197,6 +197,35 @@ describe("Channel replay", () => {
     await new Promise((r) => setTimeout(r, 100));
     expect(await stub.replay(id)).toBe("queued");
     expect((await stub.getEvent(id))!.delivered).toBe(false);
+  });
+
+  it("delivers a queued replay with replay true until it is acked", async () => {
+    const { stub } = await channelStub();
+    await stub.ingest(sampleInput());
+    const [{ id }] = await stub.listEvents();
+    const first = await open(stub, "forwarder");
+    first.send(JSON.stringify({ type: "ack", id }));
+    await expect.poll(async () => (await stub.getEvent(id))!.delivered).toBe(true);
+    first.close();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await stub.replay(id)).toBe("queued");
+
+    const second = await open(stub, "forwarder");
+    const page = untilBacklog(second);
+    second.send(JSON.stringify({ type: "hello" }));
+    const [event, backlog] = await page;
+    expect(event).toMatchObject({ type: "event", id, replay: true });
+    expect(backlog).toEqual({ type: "backlog", last: id, more: false });
+    second.send(JSON.stringify({ type: "ack", id }));
+    await expect.poll(async () => (await stub.getEvent(id))!.delivered).toBe(true);
+    const requeued = await runInDurableObject(stub, (_i, state) =>
+      state.storage.sql.exec<{ requeued: number }>("SELECT requeued FROM events WHERE id = ?", id).one().requeued,
+    );
+    expect(requeued).toBe(0);
+
+    const third = await open(stub, "forwarder");
+    third.send(JSON.stringify({ type: "hello" }));
+    expect(await nextMessage(third)).toEqual({ type: "backlog", last: 0, more: false });
   });
 
   it("returns not_found for an unknown id", async () => {
