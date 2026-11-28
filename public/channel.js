@@ -91,6 +91,13 @@ async function selectEvent(id) {
   detailEl.classList.remove("hidden");
 }
 
+function resetEvents() {
+  events.clear();
+  selectedId = null;
+  detailEl.classList.add("hidden");
+  renderEvents();
+}
+
 async function loadEvents() {
   const res = await api(base + "/events");
   if (res.status === 404) return showMessage("Channel not found");
@@ -109,6 +116,8 @@ function connect() {
   socket.addEventListener("open", () => {
     retryDelay = 1000;
     statusEl.textContent = "(live)";
+    // Catch up on anything that changed while the socket was down.
+    loadEvents();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => {
       if (socket && socket.readyState === WebSocket.OPEN) socket.send("ping");
@@ -125,10 +134,7 @@ function connect() {
       events.set(msg.event.id, msg.event);
       renderEvents();
     } else if (msg.type === "cleared") {
-      events.clear();
-      selectedId = null;
-      detailEl.classList.add("hidden");
-      renderEvents();
+      resetEvents();
     } else if (msg.type === "deleted") {
       stopped = true;
       showMessage("Channel deleted");
@@ -145,7 +151,8 @@ function connect() {
 
 document.getElementById("clear").addEventListener("click", async () => {
   if (!confirm("Delete all events in this channel?")) return;
-  await api(base + "/events", { method: "DELETE" });
+  const res = await api(base + "/events", { method: "DELETE" });
+  if (res.ok) resetEvents();
 });
 
 async function init() {
