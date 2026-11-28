@@ -269,7 +269,9 @@ export class Channel extends DurableObject<Env> {
     this.broadcast("viewer", { type: "cleared" });
   }
 
-  async destroy(): Promise<void> {
+  // Returns whether the channel existed; an unknown id is left untouched.
+  async destroy(): Promise<boolean> {
+    if (!(await this.exists())) return false;
     this.broadcast("viewer", { type: "deleted" });
     for (const ws of this.ctx.getWebSockets()) {
       try {
@@ -280,6 +282,7 @@ export class Channel extends DurableObject<Env> {
     }
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    return true;
   }
 
   async alarm(): Promise<void> {

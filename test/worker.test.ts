@@ -44,6 +44,29 @@ describe("channel API", () => {
     expect((await api(`/api/channels/${ch.id}/events`)).status).toBe(404);
   });
 
+  it("deletes a registry row whose channel storage is already gone", async () => {
+    const id = newChannelId();
+    await env.REGISTRY.get(env.REGISTRY.idFromName("registry")).add(id, "orphan");
+    expect((await api(`/api/channels/${id}`, { method: "DELETE" })).status).toBe(204);
+    const list: any[] = await (await api("/api/channels")).json();
+    expect(list.some((c) => c.id === id)).toBe(false);
+    expect((await api(`/api/channels/${id}`, { method: "DELETE" })).status).toBe(404);
+  });
+
+  it("deletes channel storage that has no registry row", async () => {
+    const id = newChannelId();
+    const stub = env.CHANNEL.get(env.CHANNEL.idFromName(id));
+    await stub.init();
+    expect((await api(`/api/channels/${id}`, { method: "DELETE" })).status).toBe(204);
+    expect(await stub.exists()).toBe(false);
+  });
+
+  it("returns 404 when deleting an unknown channel without creating storage", async () => {
+    const id = newChannelId();
+    expect((await api(`/api/channels/${id}`, { method: "DELETE" })).status).toBe(404);
+    expect(await tableNames(env.CHANNEL.get(env.CHANNEL.idFromName(id)))).toEqual([]);
+  });
+
   it("replays with no forwarder as queued, clears events", async () => {
     const ch = await createChannel();
     await SELF.fetch(`https://example.com/c/${ch.id}`, { method: "POST", body: "x" });

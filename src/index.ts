@@ -127,13 +127,14 @@ async function handleApi(req: Request, env: Env, url: URL, parts: string[]): Pro
   const id = parts[2];
   if (!isChannelId(id)) return error("not found", 404);
   const stub = channelStub(env, id);
-  if (!(await stub.exists())) return error("not found", 404);
 
   if (parts.length === 3 && method === "DELETE") {
-    await registry.remove(id);
-    await stub.destroy();
-    return noContent();
+    // Destroy first: if it fails, the registry row stays and the delete can be retried.
+    const destroyed = await stub.destroy();
+    const removed = await registry.remove(id);
+    return destroyed || removed ? noContent() : error("not found", 404);
   }
+  if (!(await stub.exists())) return error("not found", 404);
   if (parts[3] !== "events") return error("not found", 404);
 
   if (parts.length === 4) {
