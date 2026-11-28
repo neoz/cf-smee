@@ -1,0 +1,115 @@
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { newChannelId } from "../src/ids";
+import { MAX_EVENTS, RETENTION_MS } from "../src/types";
+import { bytes, channelStub, sampleInput } from "./helpers";
+
+describe("Channel storage", () => {
+  it("is not found before init", async () => {
+    const stub = env.CHANNEL.get(env.CHANNEL.idFromName(newChannelId()));
+    expect(await stub.exists()).toBe(false);
+    expect(await stub.ingest(sampleInput())).toBe("not_found");
+  });
+
+  it("stores an event with hints", async () => {
+    const { stub } = await channelStub();
+    expect(await stub.ingest(sampleInput())).toBe("ok");
+    const list = await stub.listEvents();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      method: "POST",
+      path: "/hook",
+      size: 7,
+      delivered: false,
+      hints: { "x-github-event": "push" },
+    });
+  });
+
+  it("stores a text body as text", async () => {
+    const { stub } = await channelStub();
+    await stub.ingest(sampleInput());
+    const [summary] = await stub.listEvents();
+    const ev = await stub.getEvent(summary.id);
+    expect(ev?.bodyText).toBe('{"a":1}');
+    expect(ev?.bodyBase64).toBeNull();
+  });
+
+  it("stores a binary body as base64", async () => {
+    const { stub } = await channelStub();
+    await stub.ingest(sampleInput({ body: bytes(0xff, 0x00, 0xfe) }));
+    const [summary] = await stub.listEvents();
+    const ev = await stub.getEvent(summary.id);
+    expect(ev?.bodyText).toBeNull();
+    expect(ev?.bodyBase64).toBe("/wD+");
+    expect(ev?.size).toBe(3);
+  });
+
+  it("stores an empty body", async () => {
+    const { stub } = await channelStub();
+    await stub.ingest(sampleInput({ body: new ArrayBuffer(0) }));
+    const [summary] = await stub.listEvents();
+    const ev = await stub.getEvent(summary.id);
+    expect(ev?.size).toBe(0);
+    expect(ev?.bodyText).toBe("");
+  });
+
+  it("returns null for an unknown event", async () => {
+    const { stub } = await channelStub();
+    expect(await stub.getEvent(12345)).toBeNull();
+  });
+
+  it("rejects events beyond the cap", async () => {
+    const { stub } = await channelStub();
+    for (let i = 0; i < MAX_EVENTS; i++) {
+      expect(await stub.ingest(sampleInput())).toBe("ok");
+    }
+    expect(await stub.ingest(sampleInput())).toBe("full");
+  });
+
+  it("purges expired events on alarm and reschedules", async () => {
+    const { stub } = await channelStub();
+    await stub.ingest(sampleInput());
+    await stub.ingest(sampleInput());
+    const [newest, oldest] = await stub.listEvents();
+    await runInDurableObject(stub, (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE events SET received_at = ? WHERE id = ?",
+        Date.now() - RETENTION_MS - 1,
+        oldest.id,
+      );
+    });
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    const list = await stub.listEvents();
+    expect(list.map((e) => e.id)).toEqual([newest.id]);
+    const alarm = await runInDurableObject(stub, (_i, state) => state.storage.getAlarm());
+    expect(alarm).not.toBeNull();
+  });
+
+  it("clears events", async () => {
+    const { stub } = await channelStub();
+    await stub.ingest(sampleInput());
+    await stub.clearEvents();
+    expect(await stub.listEvents()).toEqual([]);
+    expect(await stub.exists()).toBe(true);
+  });
+
+  it("destroys the channel", async () => {
+    const { stub } = await channelStub();
+    await stub.ingest(sampleInput());
+    await stub.destroy();
+    expect(await stub.exists()).toBe(false);
+  });
+});
+
+describe("Registry", () => {
+  it("adds, lists newest first and removes", async () => {
+    const reg = env.REGISTRY.get(env.REGISTRY.idFromName("test-" + newChannelId()));
+    const a = await reg.add("aaa", "first");
+    const b = await reg.add("bbb", "second");
+    expect(a).toMatchObject({ id: "aaa", label: "first" });
+    expect((await reg.list()).map((c) => c.id)).toEqual([b.id, a.id]);
+    expect(await reg.remove("aaa")).toBe(true);
+    expect(await reg.list()).toHaveLength(1);
+    expect(await reg.remove("nope")).toBe(false);
+  });
+});
