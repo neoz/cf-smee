@@ -12,15 +12,23 @@ import {
   type StoredEvent,
 } from "./types";
 
-interface EventRow extends Record<string, SqlStorageValue> {
+// Summary columns compute the body size in SQL so listing never loads bodies.
+const SUMMARY_COLUMNS = "id, received_at, method, path, headers, delivered, COALESCE(length(body), 0) AS size";
+const EVENT_COLUMNS = `${SUMMARY_COLUMNS}, query, body`;
+
+interface SummaryRow extends Record<string, SqlStorageValue> {
   id: number;
   received_at: number;
   method: string;
   path: string;
-  query: string;
   headers: string;
-  body: ArrayBuffer;
   delivered: number;
+  size: number;
+}
+
+interface EventRow extends SummaryRow {
+  query: string;
+  body: ArrayBuffer;
 }
 
 function toBase64(buf: ArrayBuffer): string {
@@ -63,7 +71,7 @@ export class Channel extends DurableObject<Env> {
     if (msg.type === "hello") {
       const rows = this.ctx.storage.sql
         .exec<EventRow>(
-          "SELECT * FROM events WHERE delivered = 0 AND received_at >= ? ORDER BY id ASC",
+          `SELECT ${EVENT_COLUMNS} FROM events WHERE delivered = 0 AND received_at >= ? ORDER BY id ASC`,
           Date.now() - RETENTION_MS,
         )
         .toArray();
@@ -94,11 +102,13 @@ export class Channel extends DurableObject<Env> {
   }
 
   private getRow(id: number): EventRow | undefined {
-    return this.ctx.storage.sql.exec<EventRow>("SELECT * FROM events WHERE id = ?", id).toArray()[0];
+    return this.ctx.storage.sql.exec<EventRow>(`SELECT ${EVENT_COLUMNS} FROM events WHERE id = ?`, id).toArray()[0];
   }
 
   private notifyViewers(id: number): void {
-    const row = this.getRow(id);
+    const row = this.ctx.storage.sql
+      .exec<SummaryRow>(`SELECT ${SUMMARY_COLUMNS} FROM events WHERE id = ?`, id)
+      .toArray()[0];
     if (row) this.broadcast("viewer", { type: "notify", event: this.toSummary(row) });
   }
 
@@ -204,7 +214,7 @@ export class Channel extends DurableObject<Env> {
     if (!this.hasSchema()) return [];
     const cutoff = Date.now() - RETENTION_MS;
     return this.ctx.storage.sql
-      .exec<EventRow>("SELECT * FROM events WHERE received_at >= ? ORDER BY id DESC", cutoff)
+      .exec<SummaryRow>(`SELECT ${SUMMARY_COLUMNS} FROM events WHERE received_at >= ? ORDER BY id DESC`, cutoff)
       .toArray()
       .map((r) => this.toSummary(r));
   }
@@ -212,7 +222,7 @@ export class Channel extends DurableObject<Env> {
   async getEvent(id: number): Promise<StoredEvent | null> {
     if (!this.hasSchema()) return null;
     const row = this.ctx.storage.sql
-      .exec<EventRow>("SELECT * FROM events WHERE id = ? AND received_at >= ?", id, Date.now() - RETENTION_MS)
+      .exec<EventRow>(`SELECT ${EVENT_COLUMNS} FROM events WHERE id = ? AND received_at >= ?`, id, Date.now() - RETENTION_MS)
       .toArray()[0];
     if (!row) return null;
     let bodyText: string | null = null;
@@ -260,13 +270,13 @@ export class Channel extends DurableObject<Env> {
     if (oldest !== null) await this.ctx.storage.setAlarm(oldest + RETENTION_MS);
   }
 
-  private toSummary(r: EventRow): EventSummary {
+  private toSummary(r: SummaryRow): EventSummary {
     return {
       id: r.id,
       receivedAt: r.received_at,
       method: r.method,
       path: r.path,
-      size: r.body.byteLength,
+      size: r.size,
       delivered: r.delivered === 1,
       hints: extractHints(JSON.parse(r.headers)),
     };

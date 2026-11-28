@@ -44,6 +44,13 @@ describe("Channel storage", () => {
     expect(ev?.size).toBe(3);
   });
 
+  it("reports size in bytes, not characters", async () => {
+    const { stub } = await channelStub();
+    await stub.ingest(sampleInput({ body: new TextEncoder().encode("héllo").buffer as ArrayBuffer }));
+    const [summary] = await stub.listEvents();
+    expect(summary.size).toBe(6);
+  });
+
   it("stores an empty body", async () => {
     const { stub } = await channelStub();
     await stub.ingest(sampleInput({ body: new ArrayBuffer(0) }));
