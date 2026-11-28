@@ -100,7 +100,15 @@ function resetEvents() {
 
 async function loadEvents() {
   const res = await api(base + "/events");
-  if (res.status === 404) return showMessage("Channel not found");
+  if (res.status === 404) {
+    stopped = true;
+    return showMessage("Channel not found");
+  }
+  if (res.status === 401) {
+    // api() already cleared the token and showed the token form.
+    stopped = true;
+    return;
+  }
   if (!res.ok) return;
   events.clear();
   for (const ev of await res.json()) events.set(ev.id, ev);
@@ -113,7 +121,9 @@ function connect() {
   const url =
     scheme + location.host + "/ws/" + encodeURIComponent(channelId) + "/view?token=" + encodeURIComponent(getToken() || "");
   socket = new WebSocket(url);
+  let opened = false;
   socket.addEventListener("open", () => {
+    opened = true;
     retryDelay = 1000;
     statusEl.textContent = "(live)";
     // Catch up on anything that changed while the socket was down.
@@ -140,9 +150,15 @@ function connect() {
       showMessage("Channel deleted");
     }
   });
-  socket.addEventListener("close", () => {
+  socket.addEventListener("close", async () => {
     clearInterval(pingTimer);
     if (stopped) return;
+    // A browser cannot see why a WebSocket upgrade failed, so ask the API:
+    // a bad token or a missing channel makes loadEvents stop reconnecting.
+    if (!opened) {
+      await loadEvents();
+      if (stopped) return;
+    }
     statusEl.textContent = "(reconnecting)";
     setTimeout(connect, retryDelay);
     retryDelay = Math.min(retryDelay * 2, 30000);
@@ -166,7 +182,7 @@ async function init() {
   document.getElementById("ingest").append(el("code", { text: info.ingestUrl }), copyButton(() => info.ingestUrl));
   document.getElementById("command").append(el("code", { text: info.command }), copyButton(() => info.command));
   await loadEvents();
-  connect();
+  if (!stopped) connect();
 }
 
 init();
