@@ -1,6 +1,7 @@
-import { SELF } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { newChannelId } from "../src/ids";
+import { tableNames } from "./helpers";
 
 const TOKEN = "test-token-0123456789";
 const auth = { authorization: `Bearer ${TOKEN}` };
@@ -79,6 +80,12 @@ describe("ingest", () => {
     const post = (id: string) => SELF.fetch(`https://example.com/c/${id}`, { method: "POST", body: "x" });
     expect((await post(newChannelId())).status).toBe(404);
     expect((await post("bad!id")).status).toBe(404);
+  });
+
+  it("creates no storage for an unknown channel id", async () => {
+    const id = newChannelId();
+    expect((await SELF.fetch(`https://example.com/c/${id}/x`, { method: "POST", body: "x" })).status).toBe(404);
+    expect(await tableNames(env.CHANNEL.get(env.CHANNEL.idFromName(id)))).toEqual([]);
   });
 
   it("enforces the body size limit", async () => {

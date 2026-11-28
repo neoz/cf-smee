@@ -2,7 +2,7 @@ import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test"
 import { describe, expect, it } from "vitest";
 import { newChannelId } from "../src/ids";
 import { MAX_EVENTS, RETENTION_MS } from "../src/types";
-import { bytes, channelStub, sampleInput } from "./helpers";
+import { bytes, channelStub, sampleInput, tableNames } from "./helpers";
 
 describe("Channel storage", () => {
   it("is not found before init", async () => {
@@ -120,6 +120,33 @@ describe("Channel storage", () => {
     await stub.ingest(sampleInput());
     await stub.destroy();
     expect(await stub.exists()).toBe(false);
+  });
+
+  it("leaves no storage behind for an unknown id", async () => {
+    const stub = env.CHANNEL.get(env.CHANNEL.idFromName(newChannelId()));
+    expect(await stub.exists()).toBe(false);
+    expect(await stub.ingest(sampleInput())).toBe("not_found");
+    expect(await stub.listEvents()).toEqual([]);
+    expect(await stub.getEvent(1)).toBeNull();
+    expect(await stub.replay(1)).toBe("not_found");
+    await stub.clearEvents();
+    for (const role of ["forwarder", "viewer"]) {
+      const res = await stub.fetch(`https://do/ws?role=${role}`, { headers: { Upgrade: "websocket" } });
+      expect(res.status).toBe(404);
+    }
+    expect(await tableNames(stub)).toEqual([]);
+  });
+
+  it("leaves no storage behind after destroy and can be initialised again", async () => {
+    const { stub } = await channelStub();
+    await stub.ingest(sampleInput());
+    await stub.destroy();
+    expect(await stub.exists()).toBe(false);
+    expect(await tableNames(stub)).toEqual([]);
+    await stub.init();
+    expect(await stub.exists()).toBe(true);
+    expect(await stub.ingest(sampleInput())).toBe("ok");
+    expect(await stub.listEvents()).toHaveLength(1);
   });
 });
 

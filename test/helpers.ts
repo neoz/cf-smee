@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { env, runInDurableObject } from "cloudflare:test";
 import { newChannelId } from "../src/ids";
 import type { Channel } from "../src/channel";
 import type { IngestInput } from "../src/types";
@@ -8,6 +8,16 @@ export async function channelStub(): Promise<{ id: string; stub: DurableObjectSt
   const stub = env.CHANNEL.get(env.CHANNEL.idFromName(id));
   await stub.init();
   return { id, stub };
+}
+
+// Every table in the Durable Object's SQLite database, internal ones included.
+export function tableNames(stub: DurableObjectStub<Channel>): Promise<string[]> {
+  return runInDurableObject(stub, (_i, state) =>
+    state.storage.sql
+      .exec<{ name: string }>("SELECT name FROM sqlite_master ORDER BY name")
+      .toArray()
+      .map((r) => r.name),
+  );
 }
 
 export function bytes(...n: number[]): ArrayBuffer {

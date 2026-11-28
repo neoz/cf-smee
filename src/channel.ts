@@ -36,7 +36,6 @@ export class Channel extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-    this.createSchema();
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -60,6 +59,7 @@ export class Channel extends DurableObject<Env> {
       return;
     }
     if (msg === null || typeof msg !== "object" || !this.ctx.getTags(ws).includes("forwarder")) return;
+    if (!this.hasSchema()) return;
     if (msg.type === "hello") {
       const rows = this.ctx.storage.sql
         .exec<EventRow>(
@@ -133,7 +133,18 @@ export class Channel extends DurableObject<Env> {
     );
   }
 
+  // Tables exist only for channels created through init(); unknown ids must
+  // never get any storage, so every entry point checks this first.
+  private hasSchema(): boolean {
+    return (
+      this.ctx.storage.sql
+        .exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'")
+        .toArray().length > 0
+    );
+  }
+
   async init(): Promise<void> {
+    this.createSchema();
     this.ctx.storage.sql.exec(
       "INSERT OR IGNORE INTO meta (key, value) VALUES ('created_at', ?)",
       String(Date.now()),
@@ -141,6 +152,7 @@ export class Channel extends DurableObject<Env> {
   }
 
   async exists(): Promise<boolean> {
+    if (!this.hasSchema()) return false;
     return this.ctx.storage.sql.exec("SELECT 1 FROM meta WHERE key = 'created_at'").toArray().length > 0;
   }
 
@@ -176,6 +188,7 @@ export class Channel extends DurableObject<Env> {
   }
 
   async replay(id: number): Promise<ReplayResult> {
+    if (!this.hasSchema()) return "not_found";
     const row = this.getRow(id);
     if (!row) return "not_found";
     if (this.ctx.getWebSockets("forwarder").length > 0) {
@@ -188,6 +201,7 @@ export class Channel extends DurableObject<Env> {
   }
 
   async listEvents(): Promise<EventSummary[]> {
+    if (!this.hasSchema()) return [];
     const cutoff = Date.now() - RETENTION_MS;
     return this.ctx.storage.sql
       .exec<EventRow>("SELECT * FROM events WHERE received_at >= ? ORDER BY id DESC", cutoff)
@@ -196,6 +210,7 @@ export class Channel extends DurableObject<Env> {
   }
 
   async getEvent(id: number): Promise<StoredEvent | null> {
+    if (!this.hasSchema()) return null;
     const row = this.ctx.storage.sql
       .exec<EventRow>("SELECT * FROM events WHERE id = ? AND received_at >= ?", id, Date.now() - RETENTION_MS)
       .toArray()[0];
@@ -217,6 +232,7 @@ export class Channel extends DurableObject<Env> {
   }
 
   async clearEvents(): Promise<void> {
+    if (!this.hasSchema()) return;
     this.ctx.storage.sql.exec("DELETE FROM events");
     this.broadcast("viewer", { type: "cleared" });
   }
@@ -232,11 +248,10 @@ export class Channel extends DurableObject<Env> {
     }
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    // The instance stays alive after deleteAll, so restore the empty schema.
-    this.createSchema();
   }
 
   async alarm(): Promise<void> {
+    if (!this.hasSchema()) return;
     const sql = this.ctx.storage.sql;
     sql.exec("DELETE FROM events WHERE received_at < ?", Date.now() - RETENTION_MS);
     const { oldest } = sql
