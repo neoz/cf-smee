@@ -127,7 +127,11 @@ function connect() {
     retryDelay = 1000;
     statusEl.textContent = "(live)";
     // Catch up on anything that changed while the socket was down.
-    loadEvents();
+    loadEvents()
+      .then(() => {
+        if (stopped) socket.close();
+      })
+      .catch(() => {});
     clearInterval(pingTimer);
     pingTimer = setInterval(() => {
       if (socket && socket.readyState === WebSocket.OPEN) socket.send("ping");
@@ -156,7 +160,11 @@ function connect() {
     // A browser cannot see why a WebSocket upgrade failed, so ask the API:
     // a bad token or a missing channel makes loadEvents stop reconnecting.
     if (!opened) {
-      await loadEvents();
+      try {
+        await loadEvents();
+      } catch {
+        // Network failure: fall through to the normal backoff.
+      }
       if (stopped) return;
     }
     statusEl.textContent = "(reconnecting)";
