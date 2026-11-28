@@ -232,7 +232,7 @@ run, unless the event is marked `replay: true`.
 
 - TypeScript for the Worker and DOs, Wrangler, deployed to a `workers.dev`
   subdomain. Durable Objects declared with a `new_sqlite_classes` migration.
-- Tests with Vitest and `@cloudflare/vitest-pool-workers`, plus one manual
+- Tests with Vitest and `@cloudflare/vitest-plugin`, plus one manual
   end-to-end check: a signed GitHub-style webhook goes through the deployed
   Worker and the CLI client to a local server that verifies the HMAC
   signature.
