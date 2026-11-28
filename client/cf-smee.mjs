@@ -46,6 +46,8 @@ function connect() {
   const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${token}` } });
   let pingTimer;
   let closed = false;
+  // Id after which the latest hello on this connection asked for events.
+  let cursor = 0;
 
   const onDown = (reason) => {
     if (closed) return;
@@ -74,8 +76,9 @@ function connect() {
     }
     if (msg.type === "backlog") {
       // Request the next page only after this page's events were forwarded.
-      const hello = nextHello(msg);
+      const hello = nextHello(msg, cursor);
       if (!hello) return;
+      cursor = hello.after;
       queue = queue
         .then(() => {
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(hello));

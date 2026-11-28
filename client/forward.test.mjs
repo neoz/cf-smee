@@ -163,8 +163,14 @@ test("backoffMs doubles and caps at 30s", () => {
 });
 
 test("nextHello asks for the page after the last id only when more is pending", () => {
-  assert.deepEqual(nextHello({ type: "backlog", last: 17, more: true }), { type: "hello", after: 17 });
-  assert.equal(nextHello({ type: "backlog", last: 17, more: false }), null);
-  assert.equal(nextHello({ type: "backlog", more: true }), null);
-  assert.equal(nextHello({ type: "event", id: 1 }), null);
+  assert.deepEqual(nextHello({ type: "backlog", last: 17, more: true }, 0), { type: "hello", after: 17 });
+  assert.equal(nextHello({ type: "backlog", last: 17, more: false }, 0), null);
+  assert.equal(nextHello({ type: "backlog", more: true }, 0), null);
+  assert.equal(nextHello({ type: "event", id: 1 }, 0), null);
+});
+
+test("nextHello refuses a backlog reply that does not advance the cursor", () => {
+  assert.equal(nextHello({ type: "backlog", last: 17, more: true }, 17), null);
+  assert.equal(nextHello({ type: "backlog", last: 5, more: true }, 17), null);
+  assert.deepEqual(nextHello({ type: "backlog", last: 18, more: true }, 17), { type: "hello", after: 18 });
 });

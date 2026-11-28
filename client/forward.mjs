@@ -45,8 +45,11 @@ export function classify(state, event) {
 }
 
 // The hello that requests the next backlog page, or null when none is pending.
-export function nextHello(msg) {
+// A reply that does not move past the current cursor is refused so a faulty
+// server cannot make the client loop on the same page.
+export function nextHello(msg, cursor) {
   if (msg.type !== "backlog" || msg.more !== true || !Number.isSafeInteger(msg.last)) return null;
+  if (msg.last <= cursor) return null;
   return { type: "hello", after: msg.last };
 }
 
