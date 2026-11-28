@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { newChannelId } from "../src/ids";
+import { BACKLOG_PAGE_BYTES, MAX_BODY_BYTES } from "../src/types";
 import { bytes, channelStub, nextMessage, sampleInput } from "./helpers";
 
 type Stub = Awaited<ReturnType<typeof channelStub>>["stub"];
@@ -15,6 +16,26 @@ async function open(stub: Stub, role: string): Promise<WebSocket> {
 
 async function expectSilence(ws: WebSocket): Promise<void> {
   await expect(nextMessage(ws, 150)).rejects.toThrow(/timed out/);
+}
+
+// Collects every message up to and including the next backlog frame.
+function untilBacklog(ws: WebSocket, timeoutMs = 5000): Promise<any[]> {
+  return new Promise((resolve, reject) => {
+    const got: any[] = [];
+    const timer = setTimeout(() => {
+      ws.removeEventListener("message", onMessage);
+      reject(new Error(`timed out waiting for backlog after ${got.length} messages`));
+    }, timeoutMs);
+    function onMessage(e: MessageEvent): void {
+      const msg = JSON.parse(e.data as string);
+      got.push(msg);
+      if (msg.type !== "backlog") return;
+      clearTimeout(timer);
+      ws.removeEventListener("message", onMessage);
+      resolve(got);
+    }
+    ws.addEventListener("message", onMessage);
+  });
 }
 
 describe("Channel websocket upgrade", () => {
@@ -51,6 +72,37 @@ describe("Channel forwarder socket", () => {
     expect(b.id).toBeGreaterThan(a.id);
     expect(a.body).toBe(btoa("\x01\x02\x03"));
     expect(b.body).toBe(btoa("\x04\x05"));
+    expect(await nextMessage(ws)).toEqual({ type: "backlog", last: b.id, more: false });
+  });
+
+  it("pages a large backlog and continues after the given id", async () => {
+    const { stub } = await channelStub();
+    for (let i = 0; i < 9; i++) {
+      expect(await stub.ingest(sampleInput({ body: new Uint8Array(MAX_BODY_BYTES).fill(i).buffer }))).toBe("ok");
+    }
+    const ids = (await stub.listEvents()).map((e) => e.id).reverse();
+    const ws = await open(stub, "forwarder");
+
+    const first = untilBacklog(ws);
+    ws.send(JSON.stringify({ type: "hello" }));
+    const page1 = await first;
+    const events1 = page1.slice(0, -1);
+    expect(events1.length).toBe(Math.ceil(BACKLOG_PAGE_BYTES / MAX_BODY_BYTES));
+    expect(events1.map((m) => m.id)).toEqual(ids.slice(0, events1.length));
+    expect(page1.at(-1)).toEqual({ type: "backlog", last: events1.at(-1).id, more: true });
+
+    const second = untilBacklog(ws);
+    ws.send(JSON.stringify({ type: "hello", after: page1.at(-1).last }));
+    const page2 = await second;
+    expect(page2.slice(0, -1).map((m) => m.id)).toEqual(ids.slice(events1.length));
+    expect(page2.at(-1)).toEqual({ type: "backlog", last: ids[8], more: false });
+  }, 30_000);
+
+  it("answers hello with an empty backlog when nothing is pending", async () => {
+    const { stub } = await channelStub();
+    const ws = await open(stub, "forwarder");
+    ws.send(JSON.stringify({ type: "hello", after: 42 }));
+    expect(await nextMessage(ws)).toEqual({ type: "backlog", last: 42, more: false });
   });
 
   it("pushes live events, marks delivered on ack and stops resending", async () => {
@@ -64,6 +116,7 @@ describe("Channel forwarder socket", () => {
     ws.send(JSON.stringify({ type: "ack", id: msg.id }));
     await expect.poll(async () => (await stub.getEvent(msg.id))!.delivered).toBe(true);
     ws.send(JSON.stringify({ type: "hello" }));
+    expect(await nextMessage(ws)).toEqual({ type: "backlog", last: 0, more: false });
     await expectSilence(ws);
   });
 

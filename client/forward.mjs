@@ -44,6 +44,12 @@ export function classify(state, event) {
   return "forward";
 }
 
+// The hello that requests the next backlog page, or null when none is pending.
+export function nextHello(msg) {
+  if (msg.type !== "backlog" || msg.more !== true || !Number.isSafeInteger(msg.last)) return null;
+  return { type: "hello", after: msg.last };
+}
+
 export function backoffMs(attempt) {
   return Math.min(1000 * 2 ** attempt, 30000);
 }

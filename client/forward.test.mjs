@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import crypto from "node:crypto";
-import { buildTargetUrl, forwardEvent, classify, backoffMs } from "./forward.mjs";
+import { buildTargetUrl, forwardEvent, classify, backoffMs, nextHello } from "./forward.mjs";
 
 function startServer() {
   const received = [];
@@ -160,4 +160,11 @@ test("backoffMs doubles and caps at 30s", () => {
   assert.equal(backoffMs(0), 1000);
   assert.equal(backoffMs(3), 8000);
   assert.equal(backoffMs(10), 30000);
+});
+
+test("nextHello asks for the page after the last id only when more is pending", () => {
+  assert.deepEqual(nextHello({ type: "backlog", last: 17, more: true }), { type: "hello", after: 17 });
+  assert.equal(nextHello({ type: "backlog", last: 17, more: false }), null);
+  assert.equal(nextHello({ type: "backlog", more: true }), null);
+  assert.equal(nextHello({ type: "event", id: 1 }), null);
 });

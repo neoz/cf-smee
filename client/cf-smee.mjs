@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import WebSocket from "ws";
-import { forwardEvent, classify, backoffMs } from "./forward.mjs";
+import { forwardEvent, classify, backoffMs, nextHello } from "./forward.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -70,6 +70,17 @@ function connect() {
     try {
       msg = JSON.parse(text);
     } catch {
+      return;
+    }
+    if (msg.type === "backlog") {
+      // Request the next page only after this page's events were forwarded.
+      const hello = nextHello(msg);
+      if (!hello) return;
+      queue = queue
+        .then(() => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(hello));
+        })
+        .catch((err) => log(`error: ${err.message}`));
       return;
     }
     if (msg.type !== "event") return;

@@ -1,6 +1,8 @@
 export const RETENTION_MS = 86_400_000;
 export const MAX_BODY_BYTES = 1_048_576;
 export const MAX_EVENTS = 500;
+// Bodies sent per hello before the server asks the client to request the next page.
+export const BACKLOG_PAGE_BYTES = 8 * 1024 * 1024;
 
 export interface Env {
   ADMIN_TOKEN: string;
@@ -57,8 +59,9 @@ export type ServerMessage =
       body: string;
       replay: boolean;
     }
+  | { type: "backlog"; last: number; more: boolean }
   | { type: "notify"; event: EventSummary }
   | { type: "cleared" }
   | { type: "deleted" };
 
-export type ClientMessage = { type: "hello" } | { type: "ack"; id: number };
+export type ClientMessage = { type: "hello"; after?: number } | { type: "ack"; id: number };

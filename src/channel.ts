@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { extractHints } from "./headers";
 import {
+  BACKLOG_PAGE_BYTES,
   MAX_EVENTS,
   RETENTION_MS,
   type Env,
@@ -60,7 +61,7 @@ export class Channel extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (typeof message !== "string") return;
-    let msg: { type?: unknown; id?: unknown };
+    let msg: { type?: unknown; id?: unknown; after?: unknown };
     try {
       msg = JSON.parse(message);
     } catch {
@@ -69,13 +70,8 @@ export class Channel extends DurableObject<Env> {
     if (msg === null || typeof msg !== "object" || !this.ctx.getTags(ws).includes("forwarder")) return;
     if (!this.hasSchema()) return;
     if (msg.type === "hello") {
-      const rows = this.ctx.storage.sql
-        .exec<EventRow>(
-          `SELECT ${EVENT_COLUMNS} FROM events WHERE delivered = 0 AND received_at >= ? ORDER BY id ASC`,
-          Date.now() - RETENTION_MS,
-        )
-        .toArray();
-      for (const row of rows) this.send(ws, this.toEventMessage(row, false));
+      const after = Number.isSafeInteger(msg.after) && (msg.after as number) > 0 ? (msg.after as number) : 0;
+      this.sendBacklog(ws, after);
     } else if (msg.type === "ack" && typeof msg.id === "number") {
       const cursor = this.ctx.storage.sql.exec(
         "UPDATE events SET delivered = 1 WHERE id = ? AND delivered = 0",
@@ -87,6 +83,29 @@ export class Channel extends DurableObject<Env> {
 
   async webSocketClose(ws: WebSocket): Promise<void> {
     ws.close(1000);
+  }
+
+  // Sends undelivered events with id > after, one page at a time: sent frames
+  // stay buffered in memory, so a full backlog must not go out in one go.
+  private sendBacklog(ws: WebSocket, after: number): void {
+    const cursor = this.ctx.storage.sql.exec<EventRow>(
+      `SELECT ${EVENT_COLUMNS} FROM events WHERE delivered = 0 AND received_at >= ? AND id > ? ORDER BY id ASC`,
+      Date.now() - RETENTION_MS,
+      after,
+    );
+    let last = after;
+    let bytes = 0;
+    let more = false;
+    for (const row of cursor) {
+      if (bytes >= BACKLOG_PAGE_BYTES) {
+        more = true;
+        break;
+      }
+      this.send(ws, this.toEventMessage(row, false));
+      last = row.id;
+      bytes += row.size;
+    }
+    this.send(ws, { type: "backlog", last, more });
   }
 
   private send(ws: WebSocket, msg: ServerMessage): void {
