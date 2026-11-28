@@ -173,16 +173,25 @@ JSON text frames.
 - Keep-alive: the client sends the text `ping` every 30 s; the DO answers
   `pong` through `setWebSocketAutoResponse`, without waking up.
 
-On forwarder connect, the DO sends every undelivered event from the last 24h
-in `id` order. If several forwarders are connected, each event goes to all of
-them; the client ignores ids it has already handled in its current run.
+On forwarder connect, the client sends `{"type":"hello","after":0}` and the
+DO answers with undelivered events from the last 24h in `id` order, paged so
+catch-up stays within Durable Object memory: each page holds at most
+`BACKLOG_PAGE_BYTES` (8 MiB) of serialized frames (always at least one
+event) and ends with `{"type":"backlog","last":<id>,"more":<bool>}`. When
+`more` is true the client requests the next page with
+`{"type":"hello","after":<last>}` once it has forwarded the current page.
+If several forwarders are connected, each event goes to all of them. The
+client re-acks (without forwarding) ids it already forwarded in its current
+run, unless the event is marked `replay: true`.
 
 ### Replay
 
 - With forwarders connected: send the event to them with `"replay": true`
   (delivered stays as is).
-- With none connected: set `delivered = 0` so it arrives at the next catch-up;
-  the UI shows it as queued.
+- With none connected: set `delivered = 0` and `requeued = 1` so it arrives
+  at the next catch-up with `"replay": true` (a client that already handled
+  it still forwards it); the first ack clears `requeued`. The UI shows it as
+  queued.
 
 ### Retention
 
