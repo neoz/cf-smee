@@ -40,9 +40,11 @@ function el(tag, props, ...children) {
   return node;
 }
 
-function showTokenForm() {
+function showTokenForm(rejected) {
   document.getElementById("app").classList.add("hidden");
   document.getElementById("token-form").classList.remove("hidden");
+  document.getElementById("token-error").classList.toggle("hidden", !rejected);
+  document.getElementById("token-input").focus();
 }
 
 function setupTokenForm() {
@@ -61,21 +63,26 @@ async function api(path, init) {
   const res = await fetch(path, opts);
   if (res.status === 401) {
     clearToken();
-    showTokenForm();
+    showTokenForm(true);
   }
   return res;
 }
 
-function copyButton(getText) {
-  const btn = el("button", { type: "button", text: "Copy" });
+function copyButton(getText, label = "Copy", className = "btn") {
+  const btn = el("button", { type: "button", class: className, text: label });
   btn.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(getText());
       btn.textContent = "Copied";
     } catch {
-      btn.textContent = "Failed";
+      btn.textContent = "Copy failed";
     }
-    setTimeout(() => (btn.textContent = "Copy"), 1500);
+    setTimeout(() => (btn.textContent = label), 1500);
   });
   return btn;
+}
+
+// A command block with its own copy button.
+function codeLine(text) {
+  return [el("code", { text }), copyButton(() => text)];
 }
