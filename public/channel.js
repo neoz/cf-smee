@@ -374,6 +374,18 @@ function renderIngest(url) {
   ingest.parentElement.append(copyButton(() => url, "Copy URL", "btn primary"));
 }
 
+function renderForwarderToken(token) {
+  const regenerate = el("button", { type: "button", class: "btn", text: "Regenerate" });
+  regenerate.addEventListener("click", async () => {
+    if (!confirm("Connected clients will be disconnected and must use the new token.")) return;
+    regenerate.disabled = true;
+    const res = await api(base + "/forwarder-token/rotate", { method: "POST" });
+    regenerate.disabled = false;
+    if (res.ok) renderForwarderToken((await res.json()).token);
+  });
+  document.getElementById("forwarder-token").replaceChildren(...codeLine(token), regenerate);
+}
+
 async function init() {
   setupTokenForm();
   if (!getToken()) return showTokenForm();
@@ -386,6 +398,8 @@ async function init() {
   document.title = name + " - cf-smee";
   renderIngest(info.ingestUrl);
   document.getElementById("command").append(...codeLine(info.command));
+  const tokenRes = await api(base + "/forwarder-token");
+  if (tokenRes.ok) renderForwarderToken((await tokenRes.json()).token);
   document.getElementById("curl").append(
     ...codeLine("curl -X POST -H \"content-type: application/json\" -d '{\"hello\":\"world\"}' " + info.ingestUrl),
   );
