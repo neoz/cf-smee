@@ -1,4 +1,4 @@
-import { forwarderToken, isAuthorized, verifyForwarderToken } from "./auth";
+import { channelViewId, forwarderToken, isAuthorized, verifyForwarderToken } from "./auth";
 import { filterHeaders } from "./headers";
 import { isChannelId, newChannelId } from "./ids";
 import { MAX_BODY_BYTES } from "./types";
@@ -7,13 +7,14 @@ import type { ChannelInfo, Env } from "./types";
 export { Channel } from "./channel";
 export { Registry } from "./registry";
 
-export type ChannelView = ChannelInfo & { ingestUrl: string; wsUrl: string; command: string };
+export type ChannelView = ChannelInfo & { viewId: string; ingestUrl: string; wsUrl: string; command: string };
 
-export function channelView(origin: string, info: ChannelInfo): ChannelView {
+export async function channelView(origin: string, info: ChannelInfo, secret: string): Promise<ChannelView> {
   const wsOrigin = origin.replace(/^http/, "ws");
   const wsUrl = `${wsOrigin}/ws/${info.id}`;
   return {
     ...info,
+    viewId: await channelViewId(secret, info.id),
     ingestUrl: `${origin}/c/${info.id}`,
     wsUrl,
     command: `node client/cf-smee.mjs --url ${wsUrl} --target http://localhost:3000`,
@@ -62,9 +63,7 @@ function channelStub(env: Env, id: string): DurableObjectStub<import("./channel"
 async function handleIngest(req: Request, env: Env, url: URL, parts: string[]): Promise<Response> {
   const id = parts[1];
   if (!isChannelId(id)) return error("not found", 404);
-  if (req.method === "GET") {
-    return env.ASSETS.fetch(new Request(new URL("/channel.html", req.url)));
-  }
+  if (req.method === "GET") return error("method not allowed", 405);
   const declared = Number(req.headers.get("content-length"));
   if (declared > MAX_BODY_BYTES) return error("payload too large", 413);
   const body = await readLimitedBody(req);
@@ -108,7 +107,7 @@ async function handleApi(req: Request, env: Env, url: URL, parts: string[]): Pro
   if (parts.length === 2) {
     if (method === "GET") {
       const list = await registry.list();
-      return json(list.map((c) => channelView(url.origin, c)));
+      return json(await Promise.all(list.map((c) => channelView(url.origin, c, env.ADMIN_TOKEN))));
     }
     if (method === "POST") {
       let label = "";
@@ -123,7 +122,7 @@ async function handleApi(req: Request, env: Env, url: URL, parts: string[]): Pro
       }
       const id = newChannelId();
       await channelStub(env, id).init();
-      return json(channelView(url.origin, await registry.add(id, label)), 201);
+      return json(await channelView(url.origin, await registry.add(id, label), env.ADMIN_TOKEN), 201);
     }
     return error("method not allowed", 405);
   }
@@ -182,6 +181,12 @@ export default {
         return handleSocket(req, env, parts);
       case "api":
         return handleApi(req, env, url, parts);
+      case "ui":
+        // A view id has the same shape as a channel id; the page resolves it after sign-in.
+        if (req.method === "GET" && parts.length === 2 && isChannelId(parts[1])) {
+          return env.ASSETS.fetch(new Request(new URL("/channel.html", req.url)));
+        }
+        return error("not found", 404);
       default:
         return error("not found", 404);
     }
