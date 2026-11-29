@@ -61,3 +61,10 @@ export function backoffMs(attempt) {
 export function isStale(lastMessageAt, now, timeoutMs = 70_000) {
   return now - lastMessageAt > timeoutMs;
 }
+
+export const TOKEN_REJECTED_MESSAGE = "token rejected (401): copy this channel's token from the web UI into CF_SMEE_TOKEN";
+
+// Only a 401 on the upgrade means the token is wrong; retrying cannot fix it.
+export function isFatalUpgradeStatus(status) {
+  return status === 401;
+}

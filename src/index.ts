@@ -1,4 +1,4 @@
-import { isAuthorized } from "./auth";
+import { forwarderToken, isAuthorized, verifyForwarderToken } from "./auth";
 import { filterHeaders } from "./headers";
 import { isChannelId, newChannelId } from "./ids";
 import { MAX_BODY_BYTES } from "./types";
@@ -88,10 +88,14 @@ async function handleSocket(req: Request, env: Env, parts: string[]): Promise<Re
   if (req.method !== "GET" || !isChannelId(id) || (parts.length !== 2 && !viewer)) {
     return error("not found", 404);
   }
-  if (!(await isAuthorized(req, env, { allowQuery: viewer }))) return error("unauthorized", 401);
-  return channelStub(env, id).fetch(`https://do/ws?role=${viewer ? "viewer" : "forwarder"}`, {
-    headers: { Upgrade: "websocket" },
-  });
+  const upgrade = { headers: { Upgrade: "websocket" } };
+  if (viewer) {
+    if (!(await isAuthorized(req, env, { allowQuery: true }))) return error("unauthorized", 401);
+    return channelStub(env, id).fetch("https://do/ws?role=viewer", upgrade);
+  }
+  const gen = await verifyForwarderToken(req, env, id);
+  if (gen === null) return error("unauthorized", 401);
+  return channelStub(env, id).fetch(`https://do/ws?role=forwarder&gen=${gen}`, upgrade);
 }
 
 async function handleApi(req: Request, env: Env, url: URL, parts: string[]): Promise<Response> {
@@ -135,6 +139,14 @@ async function handleApi(req: Request, env: Env, url: URL, parts: string[]): Pro
     return destroyed || removed ? noContent() : error("not found", 404);
   }
   if (!(await stub.exists())) return error("not found", 404);
+  if (parts[3] === "forwarder-token") {
+    const rotate = parts.length === 5 && parts[4] === "rotate";
+    if (parts.length !== 4 && !rotate) return error("not found", 404);
+    if (method !== (rotate ? "POST" : "GET")) return error("method not allowed", 405);
+    const gen = rotate ? await stub.rotateForwarder() : await stub.forwarderGen();
+    if (gen === null) return error("not found", 404);
+    return json({ token: await forwarderToken(env.ADMIN_TOKEN, id, gen) });
+  }
   if (parts[3] !== "events") return error("not found", 404);
 
   if (parts.length === 4) {

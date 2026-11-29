@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import WebSocket from "ws";
-import { forwardEvent, classify, backoffMs, nextHello, isStale } from "./forward.mjs";
+import { forwardEvent, classify, backoffMs, nextHello, isStale, isFatalUpgradeStatus, TOKEN_REJECTED_MESSAGE } from "./forward.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -96,6 +96,15 @@ function connect() {
     queue = queue.then(() => handleEvent(ws, msg)).catch((err) => log(`error: ${err.message}`));
   });
 
+  // With this listener ws no longer emits an error for the response, so end the attempt here.
+  ws.on("unexpected-response", (req, res) => {
+    if (isFatalUpgradeStatus(res.statusCode)) {
+      console.error(TOKEN_REJECTED_MESSAGE);
+      process.exit(1);
+    }
+    req.destroy();
+    onDown(`unexpected response ${res.statusCode}`);
+  });
   ws.on("close", (code) => onDown(`closed ${code}`));
   ws.on("error", (err) => onDown(err.message));
 }

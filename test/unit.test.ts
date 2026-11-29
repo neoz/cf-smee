@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import { isAuthorized } from "../src/auth";
+import { forwarderToken, isAuthorized, verifyForwarderToken } from "../src/auth";
 import { extractHints, filterHeaders } from "../src/headers";
 import { isChannelId, newChannelId } from "../src/ids";
 
@@ -97,5 +97,38 @@ describe("headers", () => {
     expect(
       extractHints({ "x-github-event": "push", "user-agent": "u".repeat(150), "x-other": "1" }),
     ).toEqual({ "x-github-event": "push", "user-agent": "u".repeat(100) });
+  });
+});
+
+describe("forwarder tokens", () => {
+  const A = "AAAAAAAAAAAAAAAAAAAAAA";
+  const B = "BBBBBBBBBBBBBBBBBBBBBB";
+  const bearer = (t: string) => new Request("https://x/", { headers: { authorization: `Bearer ${t}` } });
+
+  it("derives the pinned token format", async () => {
+    expect(await forwarderToken(env.ADMIN_TOKEN, A, 0)).toBe("0.t8MxOtPBHKEMkv_zIaEbmYIj9_729f7zvpupJ-Ulb8I");
+    expect(await forwarderToken(env.ADMIN_TOKEN, A, 1)).toBe("1.O8gYNgM-fk9MOdm_Ti-J9zz2wqWLhOeAytR38gTLI8Y");
+    expect(await forwarderToken(env.ADMIN_TOKEN, B, 0)).toBe("0.z1yYO5bIl2qEpFp4sscjp_VCnJuiXldtX4-RywjIAjc");
+  });
+
+  it("verifies a token only for its own channel", async () => {
+    const t1 = await forwarderToken(env.ADMIN_TOKEN, A, 1);
+    expect(await verifyForwarderToken(bearer(t1), env, A)).toBe(1);
+    expect(await verifyForwarderToken(bearer(t1), env, B)).toBeNull();
+  });
+
+  it("rejects tampered, malformed, admin and query tokens", async () => {
+    const t0 = await forwarderToken(env.ADMIN_TOKEN, A, 0);
+    for (const bad of [t0.slice(0, -1) + (t0.endsWith("A") ? "B" : "A"), "1" + t0.slice(1), "00." + t0.slice(2), t0 + "=", "x", env.ADMIN_TOKEN]) {
+      expect(await verifyForwarderToken(bearer(bad), env, A), bad).toBeNull();
+    }
+    expect(await verifyForwarderToken(new Request(`https://x/?token=${t0}`), env, A)).toBeNull();
+  });
+
+  it("fails closed with a weak or missing secret", async () => {
+    const weak = "short-secret";
+    const t = await forwarderToken(weak, A, 0);
+    expect(await verifyForwarderToken(bearer(t), { ...env, ADMIN_TOKEN: weak }, A)).toBeNull();
+    expect(await verifyForwarderToken(bearer(t), { ...env, ADMIN_TOKEN: undefined as unknown as string }, A)).toBeNull();
   });
 });

@@ -55,6 +55,12 @@ export class Channel extends DurableObject<Env> {
     }
     const role = new URL(req.url).searchParams.get("role");
     if (role !== "forwarder" && role !== "viewer") return new Response("bad role", { status: 400 });
+    if (role === "forwarder") {
+      const gen = new URL(req.url).searchParams.get("gen");
+      if (gen === null || !/^(0|[1-9][0-9]{0,8})$/.test(gen) || Number(gen) !== (await this.forwarderGen())) {
+        return new Response("unauthorized", { status: 401 });
+      }
+    }
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [role]);
     return new Response(null, { status: 101, webSocket: client });
@@ -216,6 +222,36 @@ export class Channel extends DurableObject<Env> {
   async exists(): Promise<boolean> {
     if (!this.hasSchema()) return false;
     return this.ctx.storage.sql.exec("SELECT 1 FROM meta WHERE key = 'created_at'").toArray().length > 0;
+  }
+
+  // The forwarder token generation, kept in meta; a missing key means 0.
+  // Null when the channel does not exist.
+  async forwarderGen(): Promise<number | null> {
+    if (!(await this.exists())) return null;
+    const row = this.ctx.storage.sql
+      .exec<{ value: string }>("SELECT value FROM meta WHERE key = 'forwarder_gen'")
+      .toArray()[0];
+    return row ? Number(row.value) : 0;
+  }
+
+  // Bumps the generation so tokens issued before stop working, and drops every
+  // forwarder socket. Viewers and stored events are untouched.
+  async rotateForwarder(): Promise<number | null> {
+    const current = await this.forwarderGen();
+    if (current === null) return null;
+    const next = current + 1;
+    this.ctx.storage.sql.exec(
+      "INSERT INTO meta (key, value) VALUES ('forwarder_gen', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      String(next),
+    );
+    for (const ws of this.ctx.getWebSockets("forwarder")) {
+      try {
+        ws.close(4001, "token rotated");
+      } catch {
+        // Already closed.
+      }
+    }
+    return next;
   }
 
   async ingest(input: IngestInput): Promise<IngestResult> {
