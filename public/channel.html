@@ -3,36 +3,67 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>cf-smee channel</title>
+  <title>Channel - cf-smee</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<main>
-  <h1><a href="/">cf-smee</a> / <span id="title">channel</span> <span id="status" class="muted"></span></h1>
-  <form id="token-form" class="panel hidden">
-    <h2>Admin token</h2>
-    <div class="row">
-      <input id="token-input" class="grow" type="password" placeholder="ADMIN_TOKEN" autocomplete="off">
-      <button type="submit">Save</button>
-    </div>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="/">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h9" stroke-dasharray="2 2.5"/></svg>
+      cf-smee
+    </a>
+    <span class="crumb-sep" aria-hidden="true">/</span>
+    <span id="title" class="crumb">Channel</span>
+    <span id="status" class="status hidden" role="status"></span>
+  </div>
+</header>
+<main class="wrap page">
+  <form id="token-form" class="gate hidden">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h9" stroke-dasharray="2 2.5"/></svg>
+    <h1>Enter your admin token</h1>
+    <p>This is the <code>ADMIN_TOKEN</code> secret set on your Worker. It is saved in this browser only.</p>
+    <label for="token-input">Admin token</label>
+    <input id="token-input" class="input" type="password" autocomplete="off" required>
+    <button type="submit" class="btn primary large">Continue</button>
+    <p id="token-error" class="error hidden">That token was rejected. Check it and try again.</p>
   </form>
-  <div id="message" class="panel hidden"></div>
+  <div id="message" class="notice hidden">
+    <h1 id="message-text"></h1>
+    <p><a href="/">Back to channels</a></p>
+  </div>
   <div id="app">
-    <div class="panel">
-      <h2>Ingest URL</h2>
-      <div id="ingest" class="cmd"></div>
-      <h2>Client command</h2>
-      <div id="command" class="cmd"></div>
-      <div class="muted">Set the token via the environment variable <code>CF_SMEE_TOKEN</code>.</div>
-    </div>
-    <div class="panel">
-      <div class="row">
-        <h2 class="grow">Events</h2>
-        <button id="clear" type="button" class="danger">Clear all</button>
+    <section class="hero">
+      <span class="field-label" id="ingest-label">Webhook URL</span>
+      <div class="hero-row">
+        <div id="ingest" class="hero-url" aria-labelledby="ingest-label"></div>
       </div>
-      <div id="events"></div>
-    </div>
-    <div id="detail" class="panel hidden"></div>
+      <p class="hint">Give this URL to GitHub, Stripe or any other service. Sub-paths are kept, so <code>/c/&lt;id&gt;/github</code> reaches <code>&lt;target&gt;/github</code>. This page updates as webhooks arrive.</p>
+      <details id="client" class="client">
+        <summary>Run the client on your machine</summary>
+        <div class="client-body">
+          <p>Set <code>CF_SMEE_TOKEN</code> to your admin token, then run:</p>
+          <div id="command" class="codeline"></div>
+        </div>
+      </details>
+    </section>
+    <section id="workspace" class="workspace">
+      <div class="events-pane">
+        <div class="pane-head">
+          <h2>Events</h2>
+          <span id="count" class="count"></span>
+          <button id="clear" type="button" class="btn outline-danger">Clear all</button>
+        </div>
+        <ul id="events" class="events"></ul>
+        <div id="empty" class="empty hidden">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h9" stroke-dasharray="2 2.5"/></svg>
+          <p class="empty-title">Waiting for the first webhook</p>
+          <p>Send a test delivery from your provider, or run:</p>
+          <div id="curl" class="codeline"></div>
+        </div>
+      </div>
+      <article id="detail" class="detail hidden"></article>
+    </section>
   </div>
 </main>
 <script src="/common.js"></script>

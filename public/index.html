@@ -3,32 +3,38 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>cf-smee</title>
+  <title>Channels - cf-smee</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<main>
-  <h1>cf-smee</h1>
-  <form id="token-form" class="panel hidden">
-    <h2>Admin token</h2>
-    <div class="row">
-      <input id="token-input" class="grow" type="password" placeholder="ADMIN_TOKEN" autocomplete="off">
-      <button type="submit">Save</button>
-    </div>
+<header class="topbar">
+  <div class="wrap narrow topbar-inner">
+    <a class="brand" href="/">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h9" stroke-dasharray="2 2.5"/></svg>
+      cf-smee
+    </a>
+  </div>
+</header>
+<main class="wrap narrow page">
+  <form id="token-form" class="gate hidden">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="2.5"/><circle cx="19" cy="12" r="2.5"/><path d="M7.5 12h9" stroke-dasharray="2 2.5"/></svg>
+    <h1>Enter your admin token</h1>
+    <p>This is the <code>ADMIN_TOKEN</code> secret set on your Worker. It is saved in this browser only.</p>
+    <label for="token-input">Admin token</label>
+    <input id="token-input" class="input" type="password" autocomplete="off" required>
+    <button type="submit" class="btn primary large">Continue</button>
+    <p id="token-error" class="error hidden">That token was rejected. Check it and try again.</p>
   </form>
   <div id="app">
-    <form id="new-form" class="panel">
-      <h2>New channel</h2>
-      <div class="row">
-        <input id="new-label" class="grow" type="text" placeholder="Label (optional)" maxlength="100">
-        <button type="submit">Create</button>
-      </div>
+    <h1 class="page-title">Channels</h1>
+    <p class="lede">Each channel has its own public webhook URL. Webhooks are kept for 24 hours and relayed to the client on your machine.</p>
+    <form id="new-form" class="create">
+      <label for="new-label" class="sr-only">Channel label</label>
+      <input id="new-label" class="input" type="text" placeholder="Label, for example my-project" maxlength="100">
+      <button type="submit" class="btn primary large">Create channel</button>
     </form>
-    <div class="panel">
-      <h2>Channels</h2>
-      <div id="error" class="error"></div>
-      <div id="list"></div>
-    </div>
+    <div id="error" class="error home-error" role="alert"></div>
+    <ul id="list" class="list"></ul>
   </div>
 </main>
 <script src="/common.js"></script>
