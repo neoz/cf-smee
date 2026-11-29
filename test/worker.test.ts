@@ -267,14 +267,16 @@ describe("channel page", () => {
 
   it("rejects malformed page paths", async () => {
     const ch = await createChannel();
-    for (const path of ["/ui/bad!id", "/ui/", `/ui/${ch.viewId}/x`, "/ui"]) {
+    for (const path of ["/ui/bad!id", "/ui/", `/ui/${ch.viewId}/`, `/ui/${ch.viewId}/x`, "/ui"]) {
       expect((await SELF.fetch(`https://example.com${path}`)).status, path).toBe(404);
     }
   });
 
   it("answers GET on ingest paths with 405", async () => {
     const ch = await createChannel();
-    expect((await SELF.fetch(`https://example.com/c/${ch.id}`)).status).toBe(405);
+    const get = await SELF.fetch(`https://example.com/c/${ch.id}`);
+    expect(get.status).toBe(405);
+    expect(get.headers.get("allow")).toBe("POST, PUT, PATCH, DELETE, HEAD, OPTIONS");
     expect((await SELF.fetch(`https://example.com/c/${ch.id}/github`)).status).toBe(405);
     const post = await SELF.fetch(`https://example.com/c/${ch.id}`, { method: "POST", body: "x" });
     expect(post.status).toBe(200);

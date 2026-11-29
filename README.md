@@ -125,6 +125,8 @@ Click the channel on the home page. Its page is at `https://.../ui/<viewId>`, an
 
 Clients no longer authenticate to `/ws/:id` with `ADMIN_TOKEN`. After deploying this version, pull the client checkout too, and set `CF_SMEE_TOKEN` to the channel token from the channel page (it now shows the token with Copy and Regenerate buttons). A client from an older version keeps retrying and logs `disconnected (Unexpected server response: 401)`; the updated client exits with `token rejected (401)`. Ingest URLs do not change.
 
+The channel page moved from `/c/<channel>` to `/ui/<viewId>`. Old bookmarks of `/c/<channel>` now return `405`; open the channel from the home page and bookmark the new address. Existing browser history and bookmarks still contain the old address, which is the ingest URL, so delete them if they may be shared or synced.
+
 ## Local development
 
 ```sh

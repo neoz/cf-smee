@@ -63,7 +63,11 @@ function channelStub(env: Env, id: string): DurableObjectStub<import("./channel"
 async function handleIngest(req: Request, env: Env, url: URL, parts: string[]): Promise<Response> {
   const id = parts[1];
   if (!isChannelId(id)) return error("not found", 404);
-  if (req.method === "GET") return error("method not allowed", 405);
+  if (req.method === "GET") {
+    const res = error("method not allowed", 405);
+    res.headers.set("allow", "POST, PUT, PATCH, DELETE, HEAD, OPTIONS");
+    return res;
+  }
   const declared = Number(req.headers.get("content-length"));
   if (declared > MAX_BODY_BYTES) return error("payload too large", 413);
   const body = await readLimitedBody(req);
