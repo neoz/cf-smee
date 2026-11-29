@@ -139,7 +139,7 @@ Point the client at `ws://localhost:8787/ws/<channel>`.
 Tests and type checks:
 
 ```sh
-npm test               # Worker and Durable Object tests (no ports used)
+npm test               # Worker, Durable Object and web UI script tests (no ports used)
 npm run typecheck
 cd client && npm test  # client tests
 ```

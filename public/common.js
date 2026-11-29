@@ -68,6 +68,10 @@ function setupForgetButton() {
   addEventListener("pageshow", (e) => {
     if (e.persisted && !getToken()) location.reload();
   });
+  // Forgetting the token in another tab must stop this one too; a null key means storage was cleared.
+  addEventListener("storage", (e) => {
+    if ((e.key === TOKEN_KEY || e.key === null) && !getToken()) location.reload();
+  });
 }
 
 async function api(path, init) {

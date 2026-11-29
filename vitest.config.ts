@@ -9,6 +9,7 @@ export default defineConfig({
     }),
   ],
   test: {
-    exclude: ["client/**", "node_modules/**"],
+    // test/ui runs under node --test: it loads the browser scripts with node:vm, which the Workers pool lacks.
+    exclude: ["client/**", "node_modules/**", "test/ui/**"],
   },
 });
