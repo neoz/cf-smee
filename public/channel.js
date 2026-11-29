@@ -405,9 +405,9 @@ async function init() {
   if (!info) return showMessage("Channel not found");
   channelId = info.id;
   base = "/api/channels/" + encodeURIComponent(channelId);
-  const name = info.label || info.id;
-  document.getElementById("title").textContent = name;
-  document.title = name + " - cf-smee";
+  document.getElementById("title").textContent = info.label || info.id;
+  // History, bookmarks and sync keep the tab title, so it must not carry the channel id.
+  document.title = (info.label || "Channel") + " - cf-smee";
   renderIngest(info.ingestUrl);
   document.getElementById("command").append(...codeLine(info.command));
   const tokenRes = await api(base + "/forwarder-token");
