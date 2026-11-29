@@ -55,6 +55,12 @@ export class Channel extends DurableObject<Env> {
     }
     const role = new URL(req.url).searchParams.get("role");
     if (role !== "forwarder" && role !== "viewer") return new Response("bad role", { status: 400 });
+    if (role === "forwarder") {
+      const gen = new URL(req.url).searchParams.get("gen");
+      if (gen === null || !/^(0|[1-9][0-9]{0,8})$/.test(gen) || Number(gen) !== (await this.forwarderGen())) {
+        return new Response("unauthorized", { status: 401 });
+      }
+    }
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server, [role]);
     return new Response(null, { status: 101, webSocket: client });

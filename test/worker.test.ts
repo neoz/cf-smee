@@ -23,6 +23,22 @@ function api(path: string, init: RequestInit = {}): Promise<Response> {
   });
 }
 
+async function tokenFor(id: string): Promise<string> {
+  const res = await api(`/api/channels/${id}/forwarder-token`);
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { token: string }).token;
+}
+
+const up = { Upgrade: "websocket" };
+const wsGet = (path: string, headers: Record<string, string> = {}) =>
+  SELF.fetch(`https://example.com${path}`, { headers: { ...up, ...headers } });
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+async function closeSocket(res: Response): Promise<void> {
+  res.webSocket!.accept();
+  res.webSocket!.close();
+}
+
 describe("channel API", () => {
   it("creates and lists channels with urls and command", async () => {
     const ch = await createChannel("demo");
@@ -144,6 +160,8 @@ describe("auth", () => {
       ["GET", `/api/channels/${id}/events/1`],
       ["POST", `/api/channels/${id}/events/1/replay`],
       ["DELETE", `/api/channels/${id}/events`],
+      ["GET", `/api/channels/${id}/forwarder-token`],
+      ["POST", `/api/channels/${id}/forwarder-token/rotate`],
     ];
     for (const [method, path] of routes) {
       const res = await SELF.fetch(`https://example.com${path}`, { method });
@@ -173,9 +191,60 @@ describe("auth", () => {
     view.webSocket!.accept();
     view.webSocket!.close();
     const fwd = await SELF.fetch(`https://example.com/ws/${ch.id}`, { headers: { ...up, ...auth } });
-    expect(fwd.status).toBe(101);
-    fwd.webSocket!.accept();
-    fwd.webSocket!.close();
+    expect(fwd.status).toBe(401);
+  });
+});
+
+describe("forwarder token", () => {
+  it("opens the forwarder socket with the channel token", async () => {
+    const ch = await createChannel();
+    const res = await wsGet(`/ws/${ch.id}`, bearer(await tokenFor(ch.id)));
+    expect(res.status).toBe(101);
+    await closeSocket(res);
+  });
+
+  it("rejects a forwarder token outside its own socket", async () => {
+    const a = await createChannel();
+    const b = await createChannel();
+    const token = await tokenFor(a.id);
+    expect((await wsGet(`/ws/${b.id}`, bearer(token))).status).toBe(401);
+    expect((await wsGet(`/ws/${a.id}/view`, bearer(token))).status).toBe(401);
+    expect((await wsGet(`/ws/${a.id}/view?token=${token}`)).status).toBe(401);
+    expect((await wsGet(`/ws/${a.id}?token=${token}`)).status).toBe(401);
+    expect((await SELF.fetch("https://example.com/api/channels", { headers: bearer(token) })).status).toBe(401);
+    expect((await SELF.fetch(`https://example.com/api/channels/${a.id}/events`, { headers: bearer(token) })).status).toBe(401);
+  });
+
+  it("rejects tampered and malformed forwarder tokens", async () => {
+    const ch = await createChannel();
+    const token = await tokenFor(ch.id);
+    const tampered = token.slice(0, -1) + (token.endsWith("A") ? "B" : "A");
+    for (const bad of [tampered, "x", "5." + "A".repeat(43)]) {
+      expect((await wsGet(`/ws/${ch.id}`, bearer(bad))).status, bad).toBe(401);
+    }
+  });
+
+  it("serves and rotates the forwarder token", async () => {
+    const ch = await createChannel();
+    const old = await tokenFor(ch.id);
+    expect(old.startsWith("0.")).toBe(true);
+    const res = await api(`/api/channels/${ch.id}/forwarder-token/rotate`, { method: "POST" });
+    expect(res.status).toBe(200);
+    const fresh = ((await res.json()) as { token: string }).token;
+    expect(fresh.startsWith("1.")).toBe(true);
+    expect((await wsGet(`/ws/${ch.id}`, bearer(old))).status).toBe(401);
+    const ok = await wsGet(`/ws/${ch.id}`, bearer(fresh));
+    expect(ok.status).toBe(101);
+    await closeSocket(ok);
+  });
+
+  it("protects the forwarder token routes", async () => {
+    const ch = await createChannel();
+    const missing = newChannelId();
+    expect((await api(`/api/channels/${missing}/forwarder-token`)).status).toBe(404);
+    expect((await api(`/api/channels/${missing}/forwarder-token/rotate`, { method: "POST" })).status).toBe(404);
+    expect((await api(`/api/channels/${ch.id}/forwarder-token`, { method: "PUT" })).status).toBe(405);
+    expect((await api(`/api/channels/${ch.id}/forwarder-token/rotate`)).status).toBe(405);
   });
 });
 

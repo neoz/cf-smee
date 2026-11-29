@@ -269,6 +269,7 @@ describe("Channel forwarder generation", () => {
   it("keeps undelivered events across a rotation", async () => {
     const { stub } = await channelStub();
     await stub.ingest(sampleInput());
+    const [{ id: ingestedId }] = await stub.listEvents();
     const first = await open(stub, "forwarder");
     const closed = closeCode(first);
     await stub.rotateForwarder();
@@ -277,7 +278,26 @@ describe("Channel forwarder generation", () => {
     const backlog = untilBacklog(ws);
     ws.send(JSON.stringify({ type: "hello" }));
     const got = await backlog;
-    expect(got.filter((m) => m.type === "event")).toHaveLength(1);
+    const events = got.filter((m) => m.type === "event");
+    expect(events).toHaveLength(1);
+    expect(events[0].id).toBe(ingestedId);
+  });
+
+  it("rejects a forwarder without a valid current gen", async () => {
+    const { stub } = await channelStub();
+    const up = { headers: { Upgrade: "websocket" } };
+    const status = async (suffix: string) => (await stub.fetch("https://do/ws?role=forwarder" + suffix, up)).status;
+    for (const suffix of ["", "&gen=abc", "&gen=01", "&gen=1"]) {
+      expect(await status(suffix), suffix).toBe(401);
+    }
+    const ok = await stub.fetch("https://do/ws?role=forwarder&gen=0", up);
+    expect(ok.status).toBe(101);
+    ok.webSocket!.accept();
+    await stub.rotateForwarder();
+    expect(await status("&gen=0")).toBe(401);
+    const next = await stub.fetch("https://do/ws?role=forwarder&gen=1", up);
+    expect(next.status).toBe(101);
+    next.webSocket!.accept();
   });
 
   it("has no generation for an unknown channel", async () => {
