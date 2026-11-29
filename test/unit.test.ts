@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import { forwarderToken, isAuthorized, verifyForwarderToken } from "../src/auth";
+import { channelViewId, forwarderToken, isAuthorized, verifyForwarderToken } from "../src/auth";
 import { extractHints, filterHeaders } from "../src/headers";
 import { isChannelId, newChannelId } from "../src/ids";
 
@@ -97,6 +97,17 @@ describe("headers", () => {
     expect(
       extractHints({ "x-github-event": "push", "user-agent": "u".repeat(150), "x-other": "1" }),
     ).toEqual({ "x-github-event": "push", "user-agent": "u".repeat(100) });
+  });
+});
+
+describe("channel view ids", () => {
+  it("derives a view id that hides the channel id", async () => {
+    const A = "AAAAAAAAAAAAAAAAAAAAAA";
+    const B = "BBBBBBBBBBBBBBBBBBBBBB";
+    expect(await channelViewId(env.ADMIN_TOKEN, A)).toBe("7BSWQjXJF2_gZCQ74PzQbw");
+    expect(await channelViewId(env.ADMIN_TOKEN, B)).toBe("xRQ9kP82Q6aCrrsiy1UG7Q");
+    expect(await channelViewId(env.ADMIN_TOKEN, A)).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(await channelViewId(env.ADMIN_TOKEN, A)).not.toBe(A);
   });
 });
 

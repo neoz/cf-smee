@@ -51,12 +51,20 @@ function base64url(bytes: ArrayBuffer): string {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export async function forwarderToken(secret: string, channelId: string, gen: number): Promise<string> {
+async function hmacSha256(secret: string, message: string): Promise<ArrayBuffer> {
   const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
     "sign",
   ]);
-  const mac = await crypto.subtle.sign("HMAC", key, encoder.encode(`forwarder:${channelId}:${gen}`));
-  return `${gen}.${base64url(mac)}`;
+  return crypto.subtle.sign("HMAC", key, encoder.encode(message));
+}
+
+export async function forwarderToken(secret: string, channelId: string, gen: number): Promise<string> {
+  return `${gen}.${base64url(await hmacSha256(secret, `forwarder:${channelId}:${gen}`))}`;
+}
+
+// The channel page is addressed by this id so its URL does not reveal the ingest URL.
+export async function channelViewId(secret: string, channelId: string): Promise<string> {
+  return base64url((await hmacSha256(secret, `view:${channelId}`)).slice(0, 16));
 }
 
 /** Returns the token's generation when its signature is valid for the channel, else null. */

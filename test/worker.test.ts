@@ -1,5 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { channelViewId } from "../src/auth";
 import { newChannelId } from "../src/ids";
 import { tableNames } from "./helpers";
 
@@ -46,8 +47,9 @@ describe("channel API", () => {
     expect(ch.ingestUrl).toBe(`https://example.com/c/${ch.id}`);
     expect(ch.wsUrl).toBe(`wss://example.com/ws/${ch.id}`);
     expect(ch.command).toBe(`node client/cf-smee.mjs --url ${ch.wsUrl} --target http://localhost:3000`);
+    expect(ch.viewId).toBe(await channelViewId(TOKEN, ch.id));
     const list: any[] = await (await api("/api/channels")).json();
-    expect(list.some((c) => c.id === ch.id && c.label === "demo")).toBe(true);
+    expect(list.some((c) => c.id === ch.id && c.label === "demo" && c.viewId === ch.viewId)).toBe(true);
   });
 
   it("deletes a channel and then rejects ingest", async () => {
@@ -252,14 +254,40 @@ describe("forwarder token", () => {
 describe("channel page", () => {
   it("serves the channel html without auth", async () => {
     const ch = await createChannel();
-    const res = await SELF.fetch(`https://example.com/c/${ch.id}`);
+    const res = await SELF.fetch(`https://example.com/ui/${ch.viewId}`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
   });
 
+  it("serves the page for any well-formed viewId", async () => {
+    const res = await SELF.fetch(`https://example.com/ui/${newChannelId()}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
+  });
+
+  it("rejects malformed page paths", async () => {
+    const ch = await createChannel();
+    for (const path of ["/ui/bad!id", "/ui/", `/ui/${ch.viewId}/`, `/ui/${ch.viewId}/x`, "/ui"]) {
+      expect((await SELF.fetch(`https://example.com${path}`)).status, path).toBe(404);
+    }
+  });
+
+  it("answers GET on ingest paths with 405", async () => {
+    const ch = await createChannel();
+    const get = await SELF.fetch(`https://example.com/c/${ch.id}`);
+    expect(get.status).toBe(405);
+    expect(get.headers.get("allow")).toBe("POST, PUT, PATCH, DELETE, HEAD, OPTIONS");
+    expect((await SELF.fetch(`https://example.com/c/${ch.id}/github`)).status).toBe(405);
+    const post = await SELF.fetch(`https://example.com/c/${ch.id}`, { method: "POST", body: "x" });
+    expect(post.status).toBe(200);
+    expect(await post.text()).toBe("ok");
+    const events: any[] = await (await api(`/api/channels/${ch.id}/events`)).json();
+    expect(events).toHaveLength(1);
+  });
+
   it("serves the channel html with a strict content security policy", async () => {
     const ch = await createChannel();
-    const res = await SELF.fetch(`https://example.com/c/${ch.id}`);
+    const res = await SELF.fetch(`https://example.com/ui/${ch.viewId}`);
     expect(res.headers.get("content-security-policy")).toBe(
       "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     );

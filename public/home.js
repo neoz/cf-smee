@@ -8,7 +8,7 @@ function formatCreated(ms) {
 }
 
 function renderChannel(ch) {
-  const href = "/c/" + encodeURIComponent(ch.id);
+  const href = "/ui/" + encodeURIComponent(ch.viewId);
   const del = el("button", { type: "button", class: "btn danger", text: "Delete" });
   del.setAttribute("aria-label", "Delete " + (ch.label || ch.id));
   del.addEventListener("click", async () => {
