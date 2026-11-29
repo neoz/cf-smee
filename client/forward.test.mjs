@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import crypto from "node:crypto";
-import { buildTargetUrl, forwardEvent, classify, backoffMs, nextHello, isStale } from "./forward.mjs";
+import { buildTargetUrl, forwardEvent, classify, backoffMs, nextHello, isStale, isFatalUpgradeStatus, TOKEN_REJECTED_MESSAGE } from "./forward.mjs";
 
 function startServer() {
   const received = [];
@@ -180,4 +180,10 @@ test("isStale reports a socket silent for longer than the timeout", () => {
   assert.equal(isStale(1000, 1000 + 70_001), true);
   assert.equal(isStale(1000, 1000 + 5_000), false);
   assert.equal(isStale(1000, 1000 + 5_000, 4_000), true);
+});
+
+test("only a 401 upgrade response is fatal", () => {
+  assert.equal(isFatalUpgradeStatus(401), true);
+  for (const status of [404, 426, 500, 502]) assert.equal(isFatalUpgradeStatus(status), false);
+  assert.equal(TOKEN_REJECTED_MESSAGE, "token rejected (401): copy this channel's token from the web UI into CF_SMEE_TOKEN");
 });
