@@ -184,7 +184,6 @@ describe("auth", () => {
 
   it("accepts the query token only on the viewer socket", async () => {
     const ch = await createChannel();
-    const up = { Upgrade: "websocket" };
     expect((await SELF.fetch(`https://example.com/ws/${ch.id}?token=${TOKEN}`, { headers: up })).status).toBe(401);
     const view = await SELF.fetch(`https://example.com/ws/${ch.id}/view?token=${TOKEN}`, { headers: up });
     expect(view.status).toBe(101);
@@ -222,6 +221,8 @@ describe("forwarder token", () => {
     for (const bad of [tampered, "x", "5." + "A".repeat(43)]) {
       expect((await wsGet(`/ws/${ch.id}`, bearer(bad))).status, bad).toBe(401);
     }
+    // A forged token is rejected in the Worker, before any Durable Object request.
+    expect((await wsGet(`/ws/${newChannelId()}`, bearer("0." + "A".repeat(43)))).status).toBe(401);
   });
 
   it("serves and rotates the forwarder token", async () => {

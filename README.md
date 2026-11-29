@@ -107,7 +107,7 @@ $env:CF_SMEE_TOKEN = "<channel token>"
 node client/cf-smee.mjs --url wss://cf-smee.<your-subdomain>.workers.dev/ws/<channel> --target http://localhost:3000
 ```
 
-Copy the channel token from the channel page, under "Run the client on your machine". It only opens this channel's forwarder socket; the admin token is rejected there. You can also pass `--token <channel token>` instead of the environment variable, but it then shows up in your shell history and process list.
+Copy the channel token from the channel page, under "Run the client on your machine". If you created the channel with curl, `GET /api/channels/<channel>/forwarder-token` (with `Authorization: Bearer <ADMIN_TOKEN>`) returns it as `{"token": "..."}`. It only opens this channel's forwarder socket; the admin token is rejected there. You can also pass `--token <channel token>` instead of the environment variable, but it then shows up in your shell history and process list.
 
 The client:
 
@@ -119,6 +119,10 @@ The client:
 ### 4. Inspect and replay
 
 Open `https://.../c/<channel>` (or click the channel on the home page). Events appear live. Click one to see method, path, query, headers, and body. **Replay** sends it again to the connected client; if no client is connected, the event is queued and delivered on the next connection. **Clear all** deletes the channel's events.
+
+### Upgrading
+
+Clients no longer authenticate to `/ws/:id` with `ADMIN_TOKEN`. After deploying this version, pull the client checkout too, and set `CF_SMEE_TOKEN` to the channel token from the channel page (it now shows the token with Copy and Regenerate buttons). A client from an older version keeps retrying and logs `disconnected (Unexpected server response: 401)`; the updated client exits with `token rejected (401)`. Ingest URLs do not change.
 
 ## Local development
 
@@ -185,9 +189,5 @@ Every `/api` route requires `Authorization: Bearer <ADMIN_TOKEN>`.
 | any method except GET on `/c/:id[/...]` | Public ingest |
 | `GET /ws/:id` | Client (forwarder) WebSocket. Requires the channel's forwarder token as `Authorization: Bearer` (not `ADMIN_TOKEN`) |
 | `GET /ws/:id/view?token=...` | Web UI (viewer) WebSocket |
-
-## Upgrading
-
-Clients no longer authenticate to `/ws/:id` with `ADMIN_TOKEN`. After deploying this version, a client that still uses `ADMIN_TOKEN` gets `401` and exits with `token rejected (401)`. Copy the channel's token from the web UI into `CF_SMEE_TOKEN` and start it again. Ingest URLs and the web UI are unchanged.
 
 Design notes: `docs/superpowers/specs/2026-11-28-cf-smee-design.md`.

@@ -379,9 +379,17 @@ function renderForwarderToken(token) {
   regenerate.addEventListener("click", async () => {
     if (!confirm("Connected clients will be disconnected and must use the new token.")) return;
     regenerate.disabled = true;
-    const res = await api(base + "/forwarder-token/rotate", { method: "POST" });
-    regenerate.disabled = false;
-    if (res.ok) renderForwarderToken((await res.json()).token);
+    try {
+      const res = await api(base + "/forwarder-token/rotate", { method: "POST" });
+      if (!res.ok) throw new Error("rotate failed");
+      renderForwarderToken((await res.json()).token);
+    } catch {
+      // The old token is still valid; say so on the button instead of hiding the page.
+      regenerate.textContent = "Not regenerated, try again";
+      setTimeout(() => (regenerate.textContent = "Regenerate"), 4000);
+    } finally {
+      regenerate.disabled = false;
+    }
   });
   document.getElementById("forwarder-token").replaceChildren(...codeLine(token), regenerate);
 }
