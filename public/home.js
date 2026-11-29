@@ -73,5 +73,6 @@ document.getElementById("new-form").addEventListener("submit", async (e) => {
 });
 
 setupTokenForm();
+setupForgetButton();
 if (getToken()) load();
 else showTokenForm();

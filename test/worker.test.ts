@@ -285,6 +285,19 @@ describe("channel page", () => {
     expect(events).toHaveLength(1);
   });
 
+  it("puts a Forget token button in the header of both pages", async () => {
+    const ch = await createChannel();
+    const pages = {
+      home: await env.ASSETS.fetch("https://example.com/"),
+      channel: await SELF.fetch(`https://example.com/ui/${ch.viewId}`),
+    };
+    for (const [name, res] of Object.entries(pages)) {
+      expect(await res.text(), name).toContain(
+        '<button id="forget-token" type="button" class="btn topbar-forget">Forget token</button>',
+      );
+    }
+  });
+
   it("serves the channel html with a strict content security policy", async () => {
     const ch = await createChannel();
     const res = await SELF.fetch(`https://example.com/ui/${ch.viewId}`);

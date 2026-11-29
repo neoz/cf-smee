@@ -398,6 +398,7 @@ function renderForwarderToken(token) {
 
 async function init() {
   setupTokenForm();
+  setupForgetButton();
   if (!getToken()) return showTokenForm();
   const res = await api("/api/channels");
   if (!res.ok) return;

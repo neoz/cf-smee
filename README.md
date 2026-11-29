@@ -61,7 +61,7 @@ To update later, run `npm run deploy` again. The secret is kept.
 
 ### 1. Create a channel
 
-Open `https://cf-smee.<your-subdomain>.workers.dev/` in a browser, enter the admin token (it is stored in this browser's `localStorage`), and click "Create channel".
+Open `https://cf-smee.<your-subdomain>.workers.dev/` in a browser, enter the admin token (it is stored in this browser's `localStorage`; "Forget token" in the page header removes it), and click "Create channel".
 
 Or use the API:
 
@@ -139,7 +139,7 @@ Point the client at `ws://localhost:8787/ws/<channel>`.
 Tests and type checks:
 
 ```sh
-npm test               # Worker and Durable Object tests (no ports used)
+npm test               # Worker, Durable Object and web UI script tests (no ports used)
 npm run typecheck
 cd client && npm test  # client tests
 ```
