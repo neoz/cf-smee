@@ -77,6 +77,7 @@ The response contains:
 - `ingestUrl`: the public URL to give to the webhook provider, `https://.../c/<channel>`.
 - `wsUrl`: the URL the client connects to, `wss://.../ws/<channel>`.
 - `command`: a ready-to-run client command.
+- `viewId`: the id in the channel page address, `https://.../ui/<viewId>`.
 
 ### 2. Point the provider at the ingest URL
 
@@ -118,7 +119,7 @@ The client:
 
 ### 4. Inspect and replay
 
-Open `https://.../c/<channel>` (or click the channel on the home page). Events appear live. Click one to see method, path, query, headers, and body. **Replay** sends it again to the connected client; if no client is connected, the event is queued and delivered on the next connection. **Clear all** deletes the channel's events.
+Click the channel on the home page. Its page is at `https://.../ui/<viewId>`, an address that does not contain the channel ID. Events appear live. Click one to see method, path, query, headers, and body. **Replay** sends it again to the connected client; if no client is connected, the event is queued and delivered on the next connection. **Clear all** deletes the channel's events.
 
 ### Upgrading
 
@@ -162,6 +163,7 @@ The Cloudflare free plan allows 100,000 Worker requests and 100,000 Durable Obje
 - Anyone who knows an ingest URL can **send** webhooks to that channel, but nothing can be **read** without the admin token. Channel IDs are random (128 bits), and requests to unknown channels return 404 without creating any storage.
 - The client holds a token that only opens its own channel's forwarder socket, so a leaked client token exposes one channel, not the admin API. If it leaks, click "Regenerate" on the channel page: connected clients are disconnected and must use the new token. Rotating `ADMIN_TOKEN` invalidates every channel token. Ingest URLs never change.
 - If an ingest URL leaks, create a new channel, update the provider, and delete the old channel.
+- The channel page address (`/ui/<viewId>`) does not contain the channel ID, so sharing, bookmarking, or syncing it does not reveal the ingest URL. The page itself still shows the ingest URL, so a screenshot of it does. Rotating `ADMIN_TOKEN` changes every page address.
 - The browser cannot send headers on a WebSocket, so the web UI passes the token as `?token=` on the viewer socket only. That URL can appear in your own Worker logs if you enable logging. Every other route requires `Authorization: Bearer`.
 - HTML pages are served with a strict Content-Security-Policy.
 
@@ -186,7 +188,8 @@ Every `/api` route requires `Authorization: Bearer <ADMIN_TOKEN>`.
 | `DELETE /api/channels/:id/events` | Clear all events |
 | `GET /api/channels/:id/forwarder-token` | Get the channel's forwarder token, `{"token": "..."}` |
 | `POST /api/channels/:id/forwarder-token/rotate` | Issue a new forwarder token and disconnect connected clients. Returns `{"token": "..."}` |
-| any method except GET on `/c/:id[/...]` | Public ingest |
+| any method except GET on `/c/:id[/...]` | Public ingest. GET returns 405 |
+| `GET /ui/:viewId` | Web UI channel page (`viewId` comes from the channel object) |
 | `GET /ws/:id` | Client (forwarder) WebSocket. Requires the channel's forwarder token as `Authorization: Bearer` (not `ADMIN_TOKEN`) |
 | `GET /ws/:id/view?token=...` | Web UI (viewer) WebSocket |
 

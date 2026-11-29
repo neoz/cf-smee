@@ -1,7 +1,9 @@
 "use strict";
 
-const channelId = location.pathname.split("/")[2];
-const base = "/api/channels/" + encodeURIComponent(channelId);
+// The page URL carries a view id, not the channel id; init() resolves the channel after sign-in.
+const viewId = location.pathname.split("/")[2];
+let channelId = "";
+let base = "";
 const eventsEl = document.getElementById("events");
 const detailEl = document.getElementById("detail");
 const statusEl = document.getElementById("status");
@@ -399,8 +401,10 @@ async function init() {
   if (!getToken()) return showTokenForm();
   const res = await api("/api/channels");
   if (!res.ok) return;
-  const info = (await res.json()).find((c) => c.id === channelId);
+  const info = (await res.json()).find((c) => c.viewId === viewId);
   if (!info) return showMessage("Channel not found");
+  channelId = info.id;
+  base = "/api/channels/" + encodeURIComponent(channelId);
   const name = info.label || info.id;
   document.getElementById("title").textContent = name;
   document.title = name + " - cf-smee";
