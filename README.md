@@ -61,7 +61,7 @@ To update later, run `npm run deploy` again. The secret is kept.
 
 ### 1. Create a channel
 
-Open `https://cf-smee.<your-subdomain>.workers.dev/` in a browser, enter the admin token (it is stored in this browser's `localStorage`), and click "Create channel".
+Open `https://cf-smee.<your-subdomain>.workers.dev/` in a browser, enter the admin token (it is stored in this browser's `localStorage`; "Forget token" in the page header removes it), and click "Create channel".
 
 Or use the API:
 

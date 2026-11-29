@@ -46,6 +46,8 @@ p code, .hint code { color: var(--ink); }
 .status.live::before { animation: pulse 2.4s ease-in-out infinite; }
 .status.reconnecting { background: var(--queued-soft); color: var(--queued); }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.topbar-forget { margin-left: auto; flex: none; }
+.status:not(.hidden) + .topbar-forget { margin-left: 0; }
 
 .page { padding-block: 32px 56px; }
 

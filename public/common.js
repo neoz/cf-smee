@@ -42,6 +42,7 @@ function el(tag, props, ...children) {
 
 function showTokenForm(rejected) {
   document.getElementById("app").classList.add("hidden");
+  document.getElementById("forget-token").classList.add("hidden");
   document.getElementById("token-form").classList.remove("hidden");
   document.getElementById("token-error").classList.toggle("hidden", !rejected);
   document.getElementById("token-input").focus();
@@ -53,6 +54,14 @@ function setupTokenForm() {
     const value = document.getElementById("token-input").value.trim();
     if (!value) return;
     setToken(value);
+    location.reload();
+  });
+}
+
+// Reloading after clearing leaves no socket open and no token-derived data on the page.
+function setupForgetButton() {
+  document.getElementById("forget-token").addEventListener("click", () => {
+    clearToken();
     location.reload();
   });
 }
