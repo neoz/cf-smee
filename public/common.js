@@ -64,6 +64,10 @@ function setupForgetButton() {
     clearToken();
     location.reload();
   });
+  // Back/Forward can restore a page from the cache with its old data after the token was forgotten.
+  addEventListener("pageshow", (e) => {
+    if (e.persisted && !getToken()) location.reload();
+  });
 }
 
 async function api(path, init) {
