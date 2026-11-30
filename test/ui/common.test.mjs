@@ -1,53 +1,9 @@
-// Tests for public/common.js: the script runs in a vm context with minimal fakes for the browser globals it uses.
-import { test } from "node:test";
+// Tests for public/common.js, run in a vm context with fake browser globals.
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import vm from "node:vm";
+import { assertFakesCovered, loadPage, TOKEN_KEY } from "./fake-browser.mjs";
 
-const source = readFileSync(new URL("../../public/common.js", import.meta.url), "utf8");
-const TOKEN_KEY = "cf-smee-token";
-
-function fakeElement() {
-  const classes = new Set();
-  const listeners = {};
-  return {
-    classList: {
-      add: (c) => classes.add(c),
-      remove: (c) => classes.delete(c),
-      toggle: (c, force) => (force ? classes.add(c) : classes.delete(c)),
-      contains: (c) => classes.has(c),
-    },
-    addEventListener: (type, fn) => (listeners[type] ??= []).push(fn),
-    click: () => (listeners.click ?? []).forEach((fn) => fn({ preventDefault() {} })),
-    focus() {},
-    value: "",
-  };
-}
-
-function loadPage({ token } = {}) {
-  const store = new Map(token ? [[TOKEN_KEY, token]] : []);
-  const elements = new Map();
-  const windowListeners = {};
-  const page = {
-    store,
-    reloads: 0,
-    element: (id) => elements.get(id) ?? elements.set(id, fakeElement()).get(id),
-    dispatch: (type, event) => (windowListeners[type] ?? []).forEach((fn) => fn(event)),
-  };
-  const context = vm.createContext({
-    localStorage: {
-      getItem: (k) => (store.has(k) ? store.get(k) : null),
-      setItem: (k, v) => store.set(k, String(v)),
-      removeItem: (k) => store.delete(k),
-    },
-    document: { getElementById: page.element },
-    location: { reload: () => page.reloads++ },
-    addEventListener: (type, fn) => (windowListeners[type] ??= []).push(fn),
-  });
-  vm.runInContext(source, context);
-  page.run = (code) => vm.runInContext(code, context);
-  return page;
-}
+afterEach(assertFakesCovered);
 
 test("Forget token removes the stored token and reloads the page", () => {
   const page = loadPage({ token: "admin-token-0123456789" });
