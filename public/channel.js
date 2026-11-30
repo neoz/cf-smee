@@ -288,7 +288,7 @@ async function loadEvents() {
     return showMessage("Channel not found");
   }
   if (res.status === 401) {
-    // api() already cleared the token and showed the token form.
+    // api() already cleared the token and is reloading the page; stay quiet until it does.
     stopped = true;
     setStatus(null);
     return;
@@ -384,6 +384,7 @@ function renderForwarderToken(token) {
     regenerate.disabled = true;
     try {
       const res = await api(base + "/forwarder-token/rotate", { method: "POST" });
+      if (res.status === 401) return; // api() is reloading the page
       if (!res.ok) throw new Error("rotate failed");
       renderForwarderToken((await res.json()).token);
     } catch {
@@ -413,6 +414,7 @@ async function init() {
   renderIngest(info.ingestUrl);
   document.getElementById("command").append(...codeLine(info.command));
   const tokenRes = await api(base + "/forwarder-token");
+  if (tokenRes.status === 401) return; // api() is reloading the page
   if (tokenRes.ok) renderForwarderToken((await tokenRes.json()).token);
   document.getElementById("curl").append(
     ...codeLine("curl -X POST -H \"content-type: application/json\" -d '{\"hello\":\"world\"}' " + info.ingestUrl),
