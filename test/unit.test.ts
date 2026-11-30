@@ -158,4 +158,9 @@ describe("extractSender", () => {
     const req = new Request("https://x/", { cf: { country: 7, asn: "36459", asOrganization: null } } as unknown as RequestInit);
     expect(extractSender(req)).toEqual({ ip: null, country: null, asn: null, organization: null });
   });
+
+  it("extractSender treats an empty IP header as unknown", () => {
+    const req = new Request("https://x/", { headers: { "cf-connecting-ip": " " } });
+    expect(extractSender(req).ip).toBeNull();
+  });
 });

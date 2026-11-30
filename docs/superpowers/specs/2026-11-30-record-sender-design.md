@@ -80,8 +80,10 @@ webhook really came from, say, GitHub, and investigate abuse of an ingest URL.
   - `ingest()` writes the four columns.
 - **Output**:
   - `EventSummary` gains `sender: { ip, country, asn, organization } | null`.
-    It is `null` when all four columns are `NULL` (old events, local
-    development); otherwise the missing fields are `null`.
+    It is `null` when all four columns are `NULL` (old events, or a
+    runtime without Cloudflare data such as the Vitest pool; `wrangler dev`
+    does supply `req.cf` for the dev machine and `cf-connecting-ip:
+    127.0.0.1`); otherwise the missing fields are `null`.
   - The summary columns read the four sender columns, so the list, detail and
     viewer `notify` message all carry `sender`.
   - `toEventMessage()` and `ServerMessage` do not change.

@@ -32,7 +32,7 @@ export function extractSender(req: Request): Sender {
   const cf = (req.cf ?? {}) as Record<string, unknown>;
   const text = (v: unknown) => (typeof v === "string" ? v : null);
   return {
-    ip: req.headers.get("cf-connecting-ip"),
+    ip: req.headers.get("cf-connecting-ip")?.trim() || null,
     country: text(cf.country),
     asn: Number.isInteger(cf.asn) ? (cf.asn as number) : null,
     organization: text(cf.asOrganization),

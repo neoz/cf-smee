@@ -196,8 +196,19 @@ test("shows only the sender fields that are known", async () => {
 
 test("shows no sender when there is none", async () => {
   const { page } = await openChannelPage({ events: [{ ...EVENT, sender: null }] });
+  assert.notEqual(findByClass(page.element("events"), "ev-kind"), null); // the row rendered
   assert.equal(findByClass(page.element("events"), "ev-sender"), null);
   page.run("selectEvent(1)");
   await page.settle();
+  assert.notEqual(findByClass(page.element("detail"), "detail-meta"), null); // the detail rendered
   assert.equal(findByClass(page.element("detail"), "detail-sender"), null);
+});
+
+test("shows the network number when the organization is unknown", async () => {
+  const sender = { ip: null, country: null, asn: 13335, organization: null };
+  const { page } = await openChannelPage({ events: [{ ...EVENT, sender }] });
+  assert.equal(findByClass(page.element("events"), "ev-sender"), null);
+  page.run("selectEvent(1)");
+  await page.settle();
+  assert.equal(findByClass(page.element("detail"), "detail-sender")?.textContent, "From AS13335");
 });

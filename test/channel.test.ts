@@ -1,7 +1,7 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { newChannelId } from "../src/ids";
-import { MAX_EVENTS, RETENTION_MS } from "../src/types";
+import { MAX_EVENTS, RETENTION_MS, type IngestInput } from "../src/types";
 import { bytes, channelStub, sampleInput, tableNames } from "./helpers";
 
 describe("Channel storage", () => {
@@ -222,6 +222,14 @@ describe("Channel sender", () => {
     expect(ev.sender).toEqual(sender);
     expect((await stub.getEvent(ev.id))!.sender).toEqual(sender);
   });
+
+  it("ingests from a Worker that does not send a sender yet", async () => {
+    // During a deploy an older Worker can still call a newer Channel object.
+    const { stub } = await channelStub();
+    const { sender: _omitted, ...older } = sampleInput();
+    expect(await stub.ingest(older as IngestInput)).toBe("ok");
+    expect((await stub.listEvents())[0].sender).toBeNull();
+  });
 });
 
 describe("Channel schema upgrade", () => {
@@ -240,6 +248,7 @@ describe("Channel schema upgrade", () => {
           headers TEXT, body BLOB, delivered INTEGER DEFAULT 0, requeued INTEGER DEFAULT 0
         )`,
       );
+      sql.exec("CREATE INDEX events_received_at ON events (received_at)");
       sql.exec(
         "INSERT INTO events (received_at, method, path, query, headers, body) VALUES (?, 'POST', '/old', '', '{}', ?)",
         now,

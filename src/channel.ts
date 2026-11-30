@@ -56,7 +56,7 @@ function toBase64(buf: ArrayBuffer): string {
   return btoa(bin);
 }
 
-// Null when nothing is known about the sender (older events, local development).
+// Null when nothing is known about the sender (older events, or a runtime without Cloudflare data such as the test pool).
 function toSender(r: SummaryRow): Sender | null {
   const sender = { ip: r.sender_ip, country: r.sender_country, asn: r.sender_asn, organization: r.sender_org };
   return Object.values(sender).every((v) => v === null) ? null : sender;
@@ -300,6 +300,8 @@ export class Channel extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     this.purgeExpired();
     if (this.eventCount() >= MAX_EVENTS) return "full";
+    // A Worker from before the sender columns sends none while a deploy is rolling out.
+    const sender: Partial<Sender> = input.sender ?? {};
     const { id } = sql
       .exec<{ id: number }>(
         "INSERT INTO events (received_at, method, path, query, headers, body, sender_ip, sender_country, sender_asn, sender_org) " +
@@ -310,10 +312,10 @@ export class Channel extends DurableObject<Env> {
         input.query,
         JSON.stringify(input.headers),
         input.body,
-        input.sender.ip,
-        input.sender.country,
-        input.sender.asn,
-        input.sender.organization,
+        sender.ip ?? null,
+        sender.country ?? null,
+        sender.asn ?? null,
+        sender.organization ?? null,
       )
       .one();
     this.adjustEventCount(1);
