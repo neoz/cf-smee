@@ -174,7 +174,7 @@ The Cloudflare free plan allows 100,000 Worker requests and 100,000 Durable Obje
 
 - Delivery is at least once. With several clients connected, or after a replay, your local handler can receive the same event more than once.
 - An event whose target was unreachable is retried only on reconnect or by manual replay, not on a timer.
-- A flood of webhooks to a leaked ingest URL can still use up the daily request quota. The 500-event cap protects storage, not requests.
+- Anyone who knows the Worker hostname can use up the free plan's daily quota of 100,000 Worker requests by sending requests to `/c/<id>`, real or made up. The service then stops for every channel until 00:00 UTC. Nothing inside the Worker can prevent this, because every request that reaches it counts, even one it rejects. To mitigate, serve the Worker from a custom domain and add a WAF rate limiting rule for `/c/*`, or move to Workers Paid.
 
 ## API reference
 
