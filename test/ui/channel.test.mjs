@@ -19,9 +19,12 @@ function fakeApi(state) {
   const reply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
   return async (url, init = {}) => {
     const method = init.method ?? "GET";
+    state.requests.push(method + " " + url);
     if (state.rejected) return reply(401, { error: "unauthorized" });
     if (method === "GET" && url === "/api/channels") return reply(200, [CHANNEL]);
-    if (method === "GET" && url === "/api/channels/chan1/forwarder-token") return reply(200, { token: "fwd-token" });
+    if (method === "GET" && url === "/api/channels/chan1/forwarder-token") {
+      return state.forwarderTokenStatus === 200 ? reply(200, { token: "fwd-token" }) : reply(state.forwarderTokenStatus, {});
+    }
     if (method === "GET" && url === "/api/channels/chan1/events") {
       if (state.eventsFails) throw new TypeError("Failed to fetch");
       return state.eventsStatus === 200 ? reply(200, state.events) : reply(state.eventsStatus, { error: "unauthorized" });
@@ -33,8 +36,8 @@ function fakeApi(state) {
   };
 }
 
-async function openChannelPage({ events = [] } = {}) {
-  const state = { eventsStatus: 200, eventsFails: false, rejected: false, events };
+async function openChannelPage({ events = [], forwarderTokenStatus = 200 } = {}) {
+  const state = { eventsStatus: 200, eventsFails: false, rejected: false, events, forwarderTokenStatus, requests: [] };
   const page = loadPage({
     token: "admin-token-0123456789",
     pathname: "/ui/view1",
@@ -154,4 +157,11 @@ test("a channel page without a token shows the form and makes no request", async
   await page.settle();
   assert.equal(page.reloads, 0);
   assert.equal(page.element("token-form").classList.contains("hidden"), false);
+});
+
+test("a 401 on the forwarder token during start-up reloads once and sends nothing more", async () => {
+  const { page, state } = await openChannelPage({ forwarderTokenStatus: 401 });
+  assertRejectedAndReloaded(page);
+  assert.deepEqual(state.requests, ["GET /api/channels", "GET /api/channels/chan1/forwarder-token"]);
+  assert.equal(page.sockets.length, 0);
 });

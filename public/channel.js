@@ -414,6 +414,7 @@ async function init() {
   renderIngest(info.ingestUrl);
   document.getElementById("command").append(...codeLine(info.command));
   const tokenRes = await api(base + "/forwarder-token");
+  if (tokenRes.status === 401) return; // api() is reloading the page
   if (tokenRes.ok) renderForwarderToken((await tokenRes.json()).token);
   document.getElementById("curl").append(
     ...codeLine("curl -X POST -H \"content-type: application/json\" -d '{\"hello\":\"world\"}' " + info.ingestUrl),

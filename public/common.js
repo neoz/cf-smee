@@ -71,6 +71,8 @@ function showTokenForm() {
 }
 
 function setupTokenForm() {
+  // A page that starts with a token was not rejected, even if a flag was left by a reload another tab overtook.
+  if (getToken()) takeTokenRejected();
   document.getElementById("token-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const value = document.getElementById("token-input").value.trim();

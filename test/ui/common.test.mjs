@@ -109,3 +109,20 @@ test("submitting the token form clears the rejection flag", () => {
   assert.equal(page.store.get(TOKEN_KEY), "new-token-0123456789");
   assert.equal(page.reloads, 1);
 });
+
+test("a network error from api() keeps the token and does not reload", async () => {
+  const page = loadPage({ token: "admin-token-0123456789", fetch: async () => Promise.reject(new TypeError("Failed to fetch")) });
+  await assert.rejects(page.run(`api("/api/channels")`));
+  assert.equal(page.store.has(TOKEN_KEY), true);
+  assert.equal(page.reloads, 0);
+});
+
+test("a page that starts with a token drops a leftover rejection flag", () => {
+  // Another tab stored a token while this one was reloading after a 401.
+  const page = loadPage({ token: "admin-token-0123456789" });
+  page.session.set(REJECTED_KEY, "1");
+  page.run("setupTokenForm()");
+  assert.equal(page.session.has(REJECTED_KEY), false);
+  page.run("showTokenForm()");
+  assert.equal(page.element("token-error").classList.contains("hidden"), true);
+});
