@@ -36,13 +36,14 @@
 
 **Interfaces:**
 - Produces: `loadPage(options) -> page` exported from `test/ui/fake-browser.mjs`.
-  - `options`: `{ token?: string, pathname?: string, fetch?: (url: string, init?: object) => Promise<{ ok: boolean, status: number, json(): Promise<any> }>, scripts?: string[] }`. `scripts` are paths relative to `public/`, default `["common.js"]`, run in order in one vm context. `pathname` defaults to `"/"`; `location.protocol` is `"http:"` and `location.host` is `"example.com"`.
-  - `page`: `{ store: Map, reloads: number, element(id): FakeElement, dispatch(type, event), run(code), sockets: FakeWebSocket[], runTimers(), settle(): Promise<void> }`.
-    - `element(id)` returns the same fake for the same id, created on first use. Fake elements accept everything `channel.js` and `common.js` do to them (append, replaceChildren, setAttribute, textContent, `className`, `classList`, dataset, `parentElement.append`, `querySelectorAll` returning `[]`, `offsetTop`/`offsetHeight` as 0, `open`, `disabled`, `focus`, `click`). `classList` must reflect `className`, because `setStatus()` assigns `className` directly.
-    - `sockets` lists every `WebSocket` the page created. Each one has `url`, `readyState`, `closed` (set to `true` by `close()`, which fires no event), `send()`, `close()`, and `emit(type)` to fire `open`, `close` or `message` listeners. The global `WebSocket` has `OPEN = 1`.
-    - `runTimers()` runs every pending `setTimeout` callback once (callbacks scheduled while running wait for the next call). `setInterval` callbacks are recorded and never run.
-    - `settle()` resolves after pending promise callbacks and fake fetches have finished, so `await page.settle()` after an action lets `async` handlers in the page complete.
-    - `confirm()` returns `true`. `document.title` is writable. `document.createElement` and `document.createDocumentFragment` return fake elements.
+  - `options`: `{ token?: string, pathname?: string, fetch?: (url: string, init?: object) => Promise<{ ok: boolean, status: number, json(): Promise<any> }>, scripts?: string[], html?: string }`. `scripts` are paths relative to `public/`, default `["common.js"]`, run in order in one vm context. `html` (default `"index.html"`) is the page whose `id`/`class` pairs give elements their starting classes. `pathname` defaults to `"/"`; `location.protocol` is `"http:"` and `location.host` is `"example.com"`.
+  - `page`: `{ store: Map, reloads: number, missing: Set<string>, element(id): FakeElement, dispatch(type, event), run(code), sockets: FakeWebSocket[], runTimers(), settle(): Promise<void> }`.
+    - `element(id)` returns the same fake for the same id, created on first use. Fake elements provide only what the tests reach (append, replaceChildren, setAttribute, textContent, value, `className`, `classList`, `parentElement`, `focus`, `addEventListener`, `click`). `classList` must reflect `className`, because `setStatus()` assigns `className` directly.
+    - Reading a global, `document` member or element member the fakes lack is recorded in `page.missing` (JavaScript built-ins are served from the vm context). `assertFakesCovered()`, also exported and run with `afterEach` in each page test file, fails when a page loaded during the test recorded anything. The page scripts swallow errors on purpose, so without this a missing fake would look like a network failure.
+    - `sockets` lists every `WebSocket` the page created. Each one has `url`, `readyState`, `closed` (set to `true` by `close()`, which fires no event), `close()`, and `emit(type)` to fire `open`, `close` or `message` listeners. The global `WebSocket` has `OPEN = 1`.
+    - `runTimers()` runs every pending `setTimeout` callback once (callbacks scheduled while running wait for the next call). `setInterval` returns 0 and never runs its callback.
+    - `settle()` waits until no fake fetch is in flight and the page has reacted to the last one, and throws after 2 seconds if one never settles.
+    - `document.createElement` returns fake elements.
 
 - [ ] **Step 1: Write the failing tests**
 

@@ -1,7 +1,9 @@
 // Tests for public/common.js, run in a vm context with fake browser globals.
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { loadPage, TOKEN_KEY } from "./fake-browser.mjs";
+import { assertFakesCovered, loadPage, TOKEN_KEY } from "./fake-browser.mjs";
+
+afterEach(assertFakesCovered);
 
 test("Forget token removes the stored token and reloads the page", () => {
   const page = loadPage({ token: "admin-token-0123456789" });

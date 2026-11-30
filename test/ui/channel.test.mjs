@@ -1,7 +1,9 @@
 // Tests for public/channel.js, run with public/common.js in a vm context with fake browser globals.
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { loadPage } from "./fake-browser.mjs";
+import { assertFakesCovered, loadPage } from "./fake-browser.mjs";
+
+afterEach(assertFakesCovered);
 
 const CHANNEL = {
   id: "chan1",
@@ -65,6 +67,12 @@ test("a 401 right after the socket opens clears the Live badge and closes the so
   await page.settle();
   assert.equal(page.element("status").classList.contains("hidden"), true);
   assert.equal(page.sockets[0].closed, true);
+  // The browser then fires close for the socket the page closed; the page must stay stopped.
+  page.sockets[0].emit("close");
+  await page.settle();
+  page.runTimers();
+  assert.equal(page.element("status").classList.contains("hidden"), true);
+  assert.equal(page.sockets.length, 1);
 });
 
 test("a network failure while reconnecting keeps the Reconnecting badge and retries", async () => {
