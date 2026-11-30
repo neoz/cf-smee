@@ -148,10 +148,12 @@ describe("Channel viewer socket", () => {
     const forwarder = await open(stub, "forwarder");
     const fwd = nextMessage(forwarder);
     const first = nextMessage(viewer);
-    await stub.ingest(sampleInput());
+    const sender = { ip: "140.82.115.4", country: "US", asn: 36459, organization: "GitHub, Inc." };
+    await stub.ingest(sampleInput({ sender }));
     const n1: any = await first;
     expect(n1.type).toBe("notify");
     expect(n1.event.delivered).toBe(false);
+    expect(n1.event.sender).toEqual(sender);
     const ev: any = await fwd;
     const second = nextMessage(viewer);
     forwarder.send(JSON.stringify({ type: "ack", id: ev.id }));

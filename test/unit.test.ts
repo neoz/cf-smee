@@ -82,6 +82,7 @@ describe("headers", () => {
       "CF-Connecting-IP": "1.2.3.4",
       "X-Forwarded-For": "1.2.3.4",
       "X-Real-IP": "1.2.3.4",
+      "True-Client-IP": "1.2.3.4",
       "CDN-Loop": "cloudflare",
       Connection: "keep-alive",
       "X-GitHub-Event": "push",

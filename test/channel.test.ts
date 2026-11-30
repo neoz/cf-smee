@@ -213,6 +213,17 @@ describe("Registry", () => {
   });
 });
 
+describe("Channel sender", () => {
+  it("returns a partly known sender with its unknown fields as null", async () => {
+    const { stub } = await channelStub();
+    const sender = { ip: "203.0.113.7", country: null, asn: null, organization: null };
+    await stub.ingest(sampleInput({ sender }));
+    const [ev] = await stub.listEvents();
+    expect(ev.sender).toEqual(sender);
+    expect((await stub.getEvent(ev.id))!.sender).toEqual(sender);
+  });
+});
+
 describe("Channel schema upgrade", () => {
   it("adds the sender columns to an old events table when the object starts", async () => {
     const name = newChannelId();

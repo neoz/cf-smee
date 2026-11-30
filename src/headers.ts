@@ -9,6 +9,8 @@ const DROPPED = new Set([
   "upgrade",
   "expect",
   "x-real-ip",
+  // Added by Cloudflare's "Add True-Client-IP header" transform; the sender IP is recorded, never forwarded.
+  "true-client-ip",
   "cdn-loop",
 ]);
 
