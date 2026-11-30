@@ -141,9 +141,12 @@ test("a 401 from Clear all reloads the page", async () => {
 test("a 401 from Regenerate reloads the page", async () => {
   const { page, state } = await openChannelPage({ events: [EVENT] });
   state.rejected = true;
-  findByText(page.element("forwarder-token"), "Regenerate").click();
+  const regenerate = findByText(page.element("forwarder-token"), "Regenerate");
+  regenerate.click();
   await page.settle();
   assertRejectedAndReloaded(page);
+  // The page stays visible until the reload takes over, so it must not claim the rotation failed.
+  assert.equal(regenerate.textContent, "Regenerate");
 });
 
 test("a channel page without a token shows the form and makes no request", async () => {

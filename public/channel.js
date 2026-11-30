@@ -384,6 +384,7 @@ function renderForwarderToken(token) {
     regenerate.disabled = true;
     try {
       const res = await api(base + "/forwarder-token/rotate", { method: "POST" });
+      if (res.status === 401) return; // api() is reloading the page
       if (!res.ok) throw new Error("rotate failed");
       renderForwarderToken((await res.json()).token);
     } catch {
