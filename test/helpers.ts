@@ -32,6 +32,7 @@ export function sampleInput(overrides: Partial<IngestInput> = {}): IngestInput {
     headers: { "content-type": "application/json", "x-github-event": "push" },
     body: new TextEncoder().encode('{"a":1}').buffer as ArrayBuffer,
     receivedAt: Date.now(),
+    sender: { ip: null, country: null, asn: null, organization: null },
     ...overrides,
   };
 }

@@ -308,3 +308,28 @@ describe("channel page", () => {
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
   });
 });
+
+describe("event sender", () => {
+  it("stores the sender and returns it with the event, not in its headers", async () => {
+    const ch = await createChannel();
+    await SELF.fetch(`https://example.com/c/${ch.id}`, {
+      method: "POST",
+      body: "{}",
+      headers: { "cf-connecting-ip": "140.82.115.4" },
+      cf: { country: "US", asn: 36459, asOrganization: "GitHub, Inc." },
+    } as RequestInit);
+    const sender = { ip: "140.82.115.4", country: "US", asn: 36459, organization: "GitHub, Inc." };
+    const [summary]: any[] = await (await api(`/api/channels/${ch.id}/events`)).json();
+    expect(summary.sender).toEqual(sender);
+    const detail: any = await (await api(`/api/channels/${ch.id}/events/${summary.id}`)).json();
+    expect(detail.sender).toEqual(sender);
+    expect(detail.headers).not.toHaveProperty("cf-connecting-ip");
+  });
+
+  it("stores no sender when the request has no Cloudflare data", async () => {
+    const ch = await createChannel();
+    await SELF.fetch(`https://example.com/c/${ch.id}`, { method: "POST", body: "{}" });
+    const [summary]: any[] = await (await api(`/api/channels/${ch.id}/events`)).json();
+    expect(summary.sender).toBeNull();
+  });
+});
