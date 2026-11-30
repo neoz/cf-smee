@@ -290,6 +290,7 @@ async function loadEvents() {
   if (res.status === 401) {
     // api() already cleared the token and showed the token form.
     stopped = true;
+    setStatus(null);
     return;
   }
   if (!res.ok) return;
