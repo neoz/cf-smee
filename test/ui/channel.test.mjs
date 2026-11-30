@@ -33,6 +33,7 @@ async function openChannelPage() {
     pathname: "/ui/view1",
     fetch: fakeApi(state),
     scripts: ["common.js", "channel.js"],
+    html: "channel.html",
   });
   await page.settle();
   return { page, state };

@@ -55,8 +55,16 @@ function fakeElement() {
   return node;
 }
 
-export function loadPage({ token, pathname = "/", fetch, scripts = ["common.js"] } = {}) {
+const readPublic = (file) => readFileSync(new URL("../../public/" + file, import.meta.url), "utf8");
+
+// Elements start with the classes the page's HTML gives them, so "is hidden" checks start from the real state.
+function initialClasses(html) {
+  return new Map([...readPublic(html).matchAll(/\bid="([^"]+)"[^>]*?\bclass="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+}
+
+export function loadPage({ token, pathname = "/", fetch, scripts = ["common.js"], html = "index.html" } = {}) {
   const store = new Map(token ? [[TOKEN_KEY, token]] : []);
+  const classesById = initialClasses(html);
   const elements = new Map();
   const windowListeners = {};
   const sockets = [];
@@ -90,7 +98,14 @@ export function loadPage({ token, pathname = "/", fetch, scripts = ["common.js"]
     store,
     reloads: 0,
     sockets,
-    element: (id) => elements.get(id) ?? elements.set(id, fakeElement()).get(id),
+    element: (id) => {
+      if (!elements.has(id)) {
+        const node = fakeElement();
+        node.className = classesById.get(id) ?? "";
+        elements.set(id, node);
+      }
+      return elements.get(id);
+    },
     dispatch: (type, event) => (windowListeners[type] ?? []).forEach((fn) => fn(event)),
     // Runs each pending setTimeout callback once; callbacks scheduled meanwhile wait for the next call.
     runTimers: () => {
@@ -122,9 +137,7 @@ export function loadPage({ token, pathname = "/", fetch, scripts = ["common.js"]
     clearInterval() {},
     confirm: () => true,
   });
-  for (const script of scripts) {
-    vm.runInContext(readFileSync(new URL("../../public/" + script, import.meta.url), "utf8"), context);
-  }
+  for (const script of scripts) vm.runInContext(readPublic(script), context);
   page.run = (code) => vm.runInContext(code, context);
   return page;
 }
