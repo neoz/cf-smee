@@ -1,7 +1,7 @@
 // Tests for public/channel.js, run with public/common.js in a vm context with fake browser globals.
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { assertFakesCovered, loadPage } from "./fake-browser.mjs";
+import { assertFakesCovered, loadPage, REJECTED_KEY, TOKEN_KEY } from "./fake-browser.mjs";
 
 afterEach(assertFakesCovered);
 
@@ -12,24 +12,29 @@ const CHANNEL = {
   ingestUrl: "http://example.com/c/chan1",
   command: "node client/cf-smee.mjs",
 };
+const EVENT = { id: 1, method: "POST", path: "/github", receivedAt: Date.now(), size: 0, delivered: false, hints: {} };
 
-// Fake API for one channel; `state` lets a test change how GET .../events answers.
+// Fake API for one channel; `state` lets a test change how it answers.
 function fakeApi(state) {
   const reply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
   return async (url, init = {}) => {
     const method = init.method ?? "GET";
+    if (state.rejected) return reply(401, { error: "unauthorized" });
     if (method === "GET" && url === "/api/channels") return reply(200, [CHANNEL]);
     if (method === "GET" && url === "/api/channels/chan1/forwarder-token") return reply(200, { token: "fwd-token" });
     if (method === "GET" && url === "/api/channels/chan1/events") {
       if (state.eventsFails) throw new TypeError("Failed to fetch");
-      return state.eventsStatus === 200 ? reply(200, []) : reply(state.eventsStatus, { error: "unauthorized" });
+      return state.eventsStatus === 200 ? reply(200, state.events) : reply(state.eventsStatus, { error: "unauthorized" });
+    }
+    if (method === "GET" && url === "/api/channels/chan1/events/1") {
+      return reply(200, { ...EVENT, headers: {}, query: "", bodyText: "" });
     }
     throw new Error(`unexpected request ${method} ${url}`);
   };
 }
 
-async function openChannelPage() {
-  const state = { eventsStatus: 200, eventsFails: false };
+async function openChannelPage({ events = [] } = {}) {
+  const state = { eventsStatus: 200, eventsFails: false, rejected: false, events };
   const page = loadPage({
     token: "admin-token-0123456789",
     pathname: "/ui/view1",
@@ -39,6 +44,23 @@ async function openChannelPage() {
   });
   await page.settle();
   return { page, state };
+}
+
+// Finds a fake element below `root` by its text, the way a user finds a button.
+function findByText(root, text) {
+  for (const child of root.children) {
+    if (typeof child !== "object") continue;
+    if (child.textContent === text) return child;
+    const found = findByText(child, text);
+    if (found) return found;
+  }
+  return null;
+}
+
+function assertRejectedAndReloaded(page) {
+  assert.equal(page.reloads, 1);
+  assert.equal(page.store.has(TOKEN_KEY), false);
+  assert.equal(page.session.get(REJECTED_KEY), "1");
 }
 
 test("a 401 while reconnecting clears the status badge", async () => {
@@ -54,8 +76,7 @@ test("a 401 while reconnecting clears the status badge", async () => {
   page.sockets[1].emit("close");
   await page.settle();
   assert.equal(page.element("status").classList.contains("hidden"), true);
-  assert.equal(page.element("token-form").classList.contains("hidden"), false);
-  assert.equal(page.element("token-error").classList.contains("hidden"), false);
+  assertRejectedAndReloaded(page);
   page.runTimers();
   assert.equal(page.sockets.length, 2);
 });
@@ -67,6 +88,7 @@ test("a 401 right after the socket opens clears the Live badge and closes the so
   await page.settle();
   assert.equal(page.element("status").classList.contains("hidden"), true);
   assert.equal(page.sockets[0].closed, true);
+  assertRejectedAndReloaded(page);
   // The browser then fires close for the socket the page closed; the page must stay stopped.
   page.sockets[0].emit("close");
   await page.settle();
@@ -88,4 +110,45 @@ test("a network failure while reconnecting keeps the Reconnecting badge and retr
   assert.equal(page.element("status").className, "status reconnecting");
   page.runTimers();
   assert.equal(page.sockets.length, 3);
+});
+
+test("a 401 from selecting an event reloads the page", async () => {
+  const { page, state } = await openChannelPage({ events: [EVENT] });
+  state.rejected = true;
+  page.run("selectEvent(1)");
+  await page.settle();
+  assertRejectedAndReloaded(page);
+});
+
+test("a 401 from Replay reloads the page", async () => {
+  const { page, state } = await openChannelPage({ events: [EVENT] });
+  page.run("selectEvent(1)");
+  await page.settle();
+  state.rejected = true;
+  findByText(page.element("detail"), "Replay").click();
+  await page.settle();
+  assertRejectedAndReloaded(page);
+});
+
+test("a 401 from Clear all reloads the page", async () => {
+  const { page, state } = await openChannelPage({ events: [EVENT] });
+  state.rejected = true;
+  page.element("clear").click();
+  await page.settle();
+  assertRejectedAndReloaded(page);
+});
+
+test("a 401 from Regenerate reloads the page", async () => {
+  const { page, state } = await openChannelPage({ events: [EVENT] });
+  state.rejected = true;
+  findByText(page.element("forwarder-token"), "Regenerate").click();
+  await page.settle();
+  assertRejectedAndReloaded(page);
+});
+
+test("a channel page without a token shows the form and makes no request", async () => {
+  const page = loadPage({ pathname: "/ui/view1", scripts: ["common.js", "channel.js"], html: "channel.html" });
+  await page.settle();
+  assert.equal(page.reloads, 0);
+  assert.equal(page.element("token-form").classList.contains("hidden"), false);
 });

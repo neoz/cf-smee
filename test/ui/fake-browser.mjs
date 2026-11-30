@@ -9,6 +9,7 @@ import { setImmediate as nextMacrotask } from "node:timers/promises";
 import vm from "node:vm";
 
 export const TOKEN_KEY = "cf-smee-token";
+export const REJECTED_KEY = "cf-smee-token-rejected";
 const SETTLE_LIMIT_MS = 2000;
 const loadedPages = [];
 
@@ -40,6 +41,8 @@ function fakeElement(missing) {
     value: "",
     attributes: {},
     children: [],
+    offsetTop: 0,
+    offsetHeight: 0,
     // classList is derived from className, because the page also assigns className directly.
     classList: {
       add: (c) => writeClasses(classes().add(c)),
@@ -66,13 +69,22 @@ function fakeElement(missing) {
     replaceChildren: (...children) => (node.children = children),
     focus() {},
     addEventListener: (type, fn) => (listeners[type] ??= []).push(fn),
-    click: () => (listeners.click ?? []).forEach((fn) => fn({ preventDefault() {} })),
+    fire: (type) => (listeners[type] ?? []).forEach((fn) => fn({ preventDefault() {} })),
+    click: () => node.fire("click"),
   };
   return recordMissing(node, "element", missing);
 }
 
-export function loadPage({ token, pathname = "/", fetch, scripts = ["common.js"], html = "index.html" } = {}) {
+export function loadPage({
+  token,
+  pathname = "/",
+  fetch,
+  scripts = ["common.js"],
+  html = "index.html",
+  sessionStorageThrows = false,
+} = {}) {
   const store = new Map(token ? [[TOKEN_KEY, token]] : []);
+  const session = new Map();
   const classesById = initialClasses(html);
   const elements = new Map();
   const windowListeners = {};
@@ -113,6 +125,7 @@ export function loadPage({ token, pathname = "/", fetch, scripts = ["common.js"]
 
   const page = {
     store,
+    session,
     reloads: 0,
     sockets,
     missing,
@@ -147,6 +160,20 @@ export function loadPage({ token, pathname = "/", fetch, scripts = ["common.js"]
       setItem: (k, v) => store.set(k, String(v)),
       removeItem: (k) => store.delete(k),
     },
+    sessionStorage: {
+      getItem: (k) => {
+        if (sessionStorageThrows) throw new Error("sessionStorage is unavailable");
+        return session.has(k) ? session.get(k) : null;
+      },
+      setItem: (k, v) => {
+        if (sessionStorageThrows) throw new Error("sessionStorage is unavailable");
+        session.set(k, String(v));
+      },
+      removeItem: (k) => {
+        if (sessionStorageThrows) throw new Error("sessionStorage is unavailable");
+        session.delete(k);
+      },
+    },
     document: recordMissing(
       { getElementById: page.element, createElement: () => fakeElement(missing) },
       "document",
@@ -161,6 +188,8 @@ export function loadPage({ token, pathname = "/", fetch, scripts = ["common.js"]
         .finally(() => fetchesInFlight--);
     },
     WebSocket: FakeWebSocket,
+    URLSearchParams,
+    confirm: () => true,
     setTimeout: (fn) => timers.push(fn),
     setInterval: () => 0,
     clearInterval() {},

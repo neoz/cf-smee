@@ -26,6 +26,28 @@ function clearToken() {
   }
 }
 
+// One-shot note that the token was rejected, so the page reloaded after a 401 can say so.
+const REJECTED_KEY = "cf-smee-token-rejected";
+
+function markTokenRejected() {
+  try {
+    sessionStorage.setItem(REJECTED_KEY, "1");
+  } catch {
+    // storage unavailable; the reloaded page shows the form without saying why
+  }
+}
+
+// Returns whether the token was rejected, and forgets it.
+function takeTokenRejected() {
+  try {
+    const rejected = sessionStorage.getItem(REJECTED_KEY) !== null;
+    sessionStorage.removeItem(REJECTED_KEY);
+    return rejected;
+  } catch {
+    return false;
+  }
+}
+
 // Builds a DOM element; all text goes through textContent, never innerHTML.
 function el(tag, props, ...children) {
   const node = document.createElement(tag);
@@ -40,11 +62,11 @@ function el(tag, props, ...children) {
   return node;
 }
 
-function showTokenForm(rejected) {
+function showTokenForm() {
   document.getElementById("app").classList.add("hidden");
   document.getElementById("forget-token").classList.add("hidden");
   document.getElementById("token-form").classList.remove("hidden");
-  document.getElementById("token-error").classList.toggle("hidden", !rejected);
+  document.getElementById("token-error").classList.toggle("hidden", !takeTokenRejected());
   document.getElementById("token-input").focus();
 }
 
@@ -54,6 +76,8 @@ function setupTokenForm() {
     const value = document.getElementById("token-input").value.trim();
     if (!value) return;
     setToken(value);
+    // A flag left from an earlier rejection must not mark the new token as rejected.
+    takeTokenRejected();
     location.reload();
   });
 }
@@ -79,8 +103,10 @@ async function api(path, init) {
   opts.headers = { ...(opts.headers || {}), Authorization: "Bearer " + (getToken() || "") };
   const res = await fetch(path, opts);
   if (res.status === 401) {
+    // Reloading leaves no socket open and nothing fetched with the rejected token on the page.
     clearToken();
-    showTokenForm(true);
+    markTokenRejected();
+    location.reload();
   }
   return res;
 }

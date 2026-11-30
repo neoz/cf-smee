@@ -288,7 +288,7 @@ async function loadEvents() {
     return showMessage("Channel not found");
   }
   if (res.status === 401) {
-    // api() already cleared the token and showed the token form.
+    // api() already cleared the token and is reloading the page; stay quiet until it does.
     stopped = true;
     setStatus(null);
     return;
