@@ -102,12 +102,16 @@ function setupForgetButton() {
 
 async function api(path, init) {
   const opts = init ? { ...init } : {};
-  opts.headers = { ...(opts.headers || {}), Authorization: "Bearer " + (getToken() || "") };
+  const sentToken = getToken();
+  opts.headers = { ...(opts.headers || {}), Authorization: "Bearer " + (sentToken || "") };
   const res = await fetch(path, opts);
   if (res.status === 401) {
+    // Only the token this request carried was rejected; a token stored since then (or its removal) stands.
+    if (getToken() === sentToken) {
+      clearToken();
+      markTokenRejected();
+    }
     // Reloading leaves no socket open and nothing fetched with the rejected token on the page.
-    clearToken();
-    markTokenRejected();
     location.reload();
   }
   return res;

@@ -126,3 +126,28 @@ test("a page that starts with a token drops a leftover rejection flag", () => {
   page.run("showTokenForm()");
   assert.equal(page.element("token-error").classList.contains("hidden"), true);
 });
+
+test("a late 401 for an old token keeps the new token and reloads", async () => {
+  let page;
+  const fetch = async () => {
+    page.store.set(TOKEN_KEY, "token-b-0123456789"); // stored in another tab meanwhile
+    return { ok: false, status: 401, json: async () => ({}) };
+  };
+  page = loadPage({ token: "token-a-0123456789", fetch });
+  await page.run(`api("/api/channels")`);
+  assert.equal(page.store.get(TOKEN_KEY), "token-b-0123456789");
+  assert.equal(page.session.has(REJECTED_KEY), false);
+  assert.equal(page.reloads, 1);
+});
+
+test("a late 401 after the token was removed reloads without the rejected flag", async () => {
+  let page;
+  const fetch = async () => {
+    page.store.delete(TOKEN_KEY); // forgotten in another tab meanwhile
+    return { ok: false, status: 401, json: async () => ({}) };
+  };
+  page = loadPage({ token: "token-a-0123456789", fetch });
+  await page.run(`api("/api/channels")`);
+  assert.equal(page.session.has(REJECTED_KEY), false);
+  assert.equal(page.reloads, 1);
+});
