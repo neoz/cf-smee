@@ -30,7 +30,8 @@ function fakeApi(state) {
       return state.eventsStatus === 200 ? reply(200, state.events) : reply(state.eventsStatus, { error: "unauthorized" });
     }
     if (method === "GET" && url === "/api/channels/chan1/events/1") {
-      return reply(200, { ...EVENT, headers: {}, query: "", bodyText: "" });
+      const listed = state.events.find((e) => e.id === 1) ?? EVENT;
+      return reply(200, { ...listed, headers: {}, query: "", bodyText: "" });
     }
     throw new Error(`unexpected request ${method} ${url}`);
   };
@@ -49,16 +50,20 @@ async function openChannelPage({ events = [], forwarderTokenStatus = 200 } = {})
   return { page, state };
 }
 
-// Finds a fake element below `root` by its text, the way a user finds a button.
-function findByText(root, text) {
+// Finds the first fake element below `root` that matches `predicate`.
+function find(root, predicate) {
   for (const child of root.children) {
     if (typeof child !== "object") continue;
-    if (child.textContent === text) return child;
-    const found = findByText(child, text);
+    if (predicate(child)) return child;
+    const found = find(child, predicate);
     if (found) return found;
   }
   return null;
 }
+
+// Finds a fake element by its text, the way a user finds a button.
+const findByText = (root, text) => find(root, (node) => node.textContent === text);
+const findByClass = (root, name) => find(root, (node) => node.className.split(/\s+/).includes(name));
 
 function assertRejectedAndReloaded(page) {
   assert.equal(page.reloads, 1);
@@ -164,4 +169,46 @@ test("a 401 on the forwarder token during start-up reloads once and sends nothin
   assertRejectedAndReloaded(page);
   assert.deepEqual(state.requests, ["GET /api/channels", "GET /api/channels/chan1/forwarder-token"]);
   assert.equal(page.sockets.length, 0);
+});
+
+const GITHUB = { ip: "140.82.115.4", country: "US", asn: 36459, organization: "GitHub, Inc." };
+
+test("shows the sender organization and country in the event row", async () => {
+  const { page } = await openChannelPage({ events: [{ ...EVENT, sender: GITHUB }] });
+  assert.equal(findByClass(page.element("events"), "ev-sender")?.textContent, "GitHub, Inc. · US");
+});
+
+test("shows the full sender in the event detail", async () => {
+  const { page } = await openChannelPage({ events: [{ ...EVENT, sender: GITHUB }] });
+  page.run("selectEvent(1)");
+  await page.settle();
+  assert.equal(findByClass(page.element("detail"), "detail-sender")?.textContent, "From 140.82.115.4 · GitHub, Inc. (AS36459) · US");
+});
+
+test("shows only the sender fields that are known", async () => {
+  const sender = { ip: "203.0.113.7", country: null, asn: null, organization: null };
+  const { page } = await openChannelPage({ events: [{ ...EVENT, sender }] });
+  assert.equal(findByClass(page.element("events"), "ev-sender"), null);
+  page.run("selectEvent(1)");
+  await page.settle();
+  assert.equal(findByClass(page.element("detail"), "detail-sender")?.textContent, "From 203.0.113.7");
+});
+
+test("shows no sender when there is none", async () => {
+  const { page } = await openChannelPage({ events: [{ ...EVENT, sender: null }] });
+  assert.notEqual(findByClass(page.element("events"), "ev-kind"), null); // the row rendered
+  assert.equal(findByClass(page.element("events"), "ev-sender"), null);
+  page.run("selectEvent(1)");
+  await page.settle();
+  assert.notEqual(findByClass(page.element("detail"), "detail-meta"), null); // the detail rendered
+  assert.equal(findByClass(page.element("detail"), "detail-sender"), null);
+});
+
+test("shows the network number when the organization is unknown", async () => {
+  const sender = { ip: null, country: null, asn: 13335, organization: null };
+  const { page } = await openChannelPage({ events: [{ ...EVENT, sender }] });
+  assert.equal(findByClass(page.element("events"), "ev-sender"), null);
+  page.run("selectEvent(1)");
+  await page.settle();
+  assert.equal(findByClass(page.element("detail"), "detail-sender")?.textContent, "From AS13335");
 });

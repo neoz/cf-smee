@@ -148,6 +148,8 @@ p code, .hint code { color: var(--ink); }
 .ev-path { font-family: var(--mono); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ev-time { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; flex: none; }
 .ev-kind { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Takes only the space left on the line, so the event kind and size never shrink for it. */
+.ev-sender { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .state { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .state.delivered { color: var(--live); }
@@ -172,6 +174,7 @@ p code, .hint code { color: var(--ink); }
 .detail-meta { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
 .detail-meta .delivered { color: var(--live); }
 .detail-meta .queued { color: var(--queued); }
+.detail-sender { margin-top: 4px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .tabs { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .tab { padding: 10px 12px; border: 0; border-bottom: 2px solid transparent; background: transparent;
   color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }

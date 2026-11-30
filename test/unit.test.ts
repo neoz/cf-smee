@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { channelViewId, forwarderToken, isAuthorized, verifyForwarderToken } from "../src/auth";
-import { extractHints, filterHeaders } from "../src/headers";
+import { extractHints, extractSender, filterHeaders } from "../src/headers";
 import { isChannelId, newChannelId } from "../src/ids";
 
 describe("channel ids", () => {
@@ -82,6 +82,7 @@ describe("headers", () => {
       "CF-Connecting-IP": "1.2.3.4",
       "X-Forwarded-For": "1.2.3.4",
       "X-Real-IP": "1.2.3.4",
+      "True-Client-IP": "1.2.3.4",
       "CDN-Loop": "cloudflare",
       Connection: "keep-alive",
       "X-GitHub-Event": "push",
@@ -141,5 +142,25 @@ describe("forwarder tokens", () => {
     const t = await forwarderToken(weak, A, 0);
     expect(await verifyForwarderToken(bearer(t), { ...env, ADMIN_TOKEN: weak }, A)).toBeNull();
     expect(await verifyForwarderToken(bearer(t), { ...env, ADMIN_TOKEN: undefined as unknown as string }, A)).toBeNull();
+  });
+});
+
+describe("extractSender", () => {
+  it("extractSender reads the IP header and the cf properties", () => {
+    const req = new Request("https://x/", {
+      headers: { "cf-connecting-ip": "140.82.115.4" },
+      cf: { country: "US", asn: 36459, asOrganization: "GitHub, Inc." },
+    } as RequestInit);
+    expect(extractSender(req)).toEqual({ ip: "140.82.115.4", country: "US", asn: 36459, organization: "GitHub, Inc." });
+  });
+
+  it("extractSender keeps only values of the expected type", () => {
+    const req = new Request("https://x/", { cf: { country: 7, asn: "36459", asOrganization: null } } as unknown as RequestInit);
+    expect(extractSender(req)).toEqual({ ip: null, country: null, asn: null, organization: null });
+  });
+
+  it("extractSender treats an empty IP header as unknown", () => {
+    const req = new Request("https://x/", { headers: { "cf-connecting-ip": " " } });
+    expect(extractSender(req).ip).toBeNull();
   });
 });

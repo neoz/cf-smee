@@ -1,7 +1,7 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { newChannelId } from "../src/ids";
-import { MAX_EVENTS, RETENTION_MS } from "../src/types";
+import { MAX_EVENTS, RETENTION_MS, type IngestInput } from "../src/types";
 import { bytes, channelStub, sampleInput, tableNames } from "./helpers";
 
 describe("Channel storage", () => {
@@ -210,5 +210,61 @@ describe("Registry", () => {
     expect(await reg.remove("aaa")).toBe(true);
     expect(await reg.list()).toHaveLength(1);
     expect(await reg.remove("nope")).toBe(false);
+  });
+});
+
+describe("Channel sender", () => {
+  it("returns a partly known sender with its unknown fields as null", async () => {
+    const { stub } = await channelStub();
+    const sender = { ip: "203.0.113.7", country: null, asn: null, organization: null };
+    await stub.ingest(sampleInput({ sender }));
+    const [ev] = await stub.listEvents();
+    expect(ev.sender).toEqual(sender);
+    expect((await stub.getEvent(ev.id))!.sender).toEqual(sender);
+  });
+
+  it("ingests from a Worker that does not send a sender yet", async () => {
+    // During a deploy an older Worker can still call a newer Channel object.
+    const { stub } = await channelStub();
+    const { sender: _omitted, ...older } = sampleInput();
+    expect(await stub.ingest(older as IngestInput)).toBe("ok");
+    expect((await stub.listEvents())[0].sender).toBeNull();
+  });
+});
+
+describe("Channel schema upgrade", () => {
+  it("adds the sender columns to an old events table when the object starts", async () => {
+    const name = newChannelId();
+    const stub = env.CHANNEL.get(env.CHANNEL.idFromName(name));
+    const now = Date.now();
+    // The schema as it was before the sender columns, with one stored event.
+    await runInDurableObject(stub, (_i, state) => {
+      const { sql } = state.storage;
+      sql.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)");
+      sql.exec("INSERT INTO meta (key, value) VALUES ('created_at', ?), ('event_count', '1')", String(now));
+      sql.exec(
+        `CREATE TABLE events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, received_at INTEGER, method TEXT, path TEXT, query TEXT,
+          headers TEXT, body BLOB, delivered INTEGER DEFAULT 0, requeued INTEGER DEFAULT 0
+        )`,
+      );
+      sql.exec("CREATE INDEX events_received_at ON events (received_at)");
+      sql.exec(
+        "INSERT INTO events (received_at, method, path, query, headers, body) VALUES (?, 'POST', '/old', '', '{}', ?)",
+        now,
+        new Uint8Array([1]).buffer,
+      );
+    });
+    // Restart in a separate call: aborting in the same call would drop the writes above.
+    await expect(runInDurableObject(stub, (_i, state) => state.abort("restart with the old schema"))).rejects.toThrow();
+    // A stub to an aborted object stays broken; a new one reaches the restarted object.
+    const restarted = env.CHANNEL.get(env.CHANNEL.idFromName(name));
+    const sender = { ip: "140.82.115.4", country: "US", asn: 36459, organization: "GitHub, Inc." };
+    const [old] = await restarted.listEvents();
+    expect(old.path).toBe("/old");
+    expect(old.sender).toBeNull();
+    expect(await restarted.ingest(sampleInput({ sender }))).toBe("ok");
+    const [latest] = await restarted.listEvents();
+    expect(latest.sender).toEqual(sender);
   });
 });

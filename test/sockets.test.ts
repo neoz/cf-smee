@@ -148,10 +148,12 @@ describe("Channel viewer socket", () => {
     const forwarder = await open(stub, "forwarder");
     const fwd = nextMessage(forwarder);
     const first = nextMessage(viewer);
-    await stub.ingest(sampleInput());
+    const sender = { ip: "140.82.115.4", country: "US", asn: 36459, organization: "GitHub, Inc." };
+    await stub.ingest(sampleInput({ sender }));
     const n1: any = await first;
     expect(n1.type).toBe("notify");
     expect(n1.event.delivered).toBe(false);
+    expect(n1.event.sender).toEqual(sender);
     const ev: any = await fwd;
     const second = nextMessage(viewer);
     forwarder.send(JSON.stringify({ type: "ack", id: ev.id }));
@@ -305,5 +307,25 @@ describe("Channel forwarder generation", () => {
     expect(await stub.forwarderGen()).toBeNull();
     expect(await stub.rotateForwarder()).toBeNull();
     expect(await tableNames(stub)).toEqual([]);
+  });
+});
+
+describe("Channel sender data", () => {
+  it("keeps sender data out of the forwarder message, also on replay", async () => {
+    const { stub } = await channelStub();
+    const sender = { ip: "140.82.115.4", country: "US", asn: 36459, organization: "GitHub, Inc." };
+    await stub.ingest(sampleInput({ sender }));
+    const ws = await open(stub, "forwarder");
+    ws.send(JSON.stringify({ type: "hello" }));
+    const first: any = await nextMessage(ws);
+    expect(first).not.toHaveProperty("sender");
+    expect(JSON.stringify(first)).not.toContain("140.82.115.4");
+    await nextMessage(ws); // backlog
+    const pending = nextMessage(ws);
+    expect(await stub.replay(first.id)).toBe("sent");
+    const replayed: any = await pending;
+    expect(replayed.replay).toBe(true);
+    expect(JSON.stringify(replayed)).not.toContain("140.82.115.4");
+    expect((await stub.listEvents())[0].sender).toEqual(sender);
   });
 });

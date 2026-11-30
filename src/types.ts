@@ -11,6 +11,14 @@ export interface Env {
   REGISTRY: DurableObjectNamespace<import("./registry").Registry>;
 }
 
+// Where a request came from, as Cloudflare saw it. Shown to the owner, never forwarded.
+export interface Sender {
+  ip: string | null;
+  country: string | null;
+  asn: number | null;
+  organization: string | null;
+}
+
 export interface IngestInput {
   method: string;
   path: string;
@@ -18,6 +26,7 @@ export interface IngestInput {
   headers: Record<string, string>;
   body: ArrayBuffer;
   receivedAt: number;
+  sender: Sender;
 }
 
 export type IngestResult = "ok" | "not_found" | "full";
@@ -30,6 +39,7 @@ export interface EventSummary {
   size: number;
   delivered: boolean;
   hints: Record<string, string>;
+  sender: Sender | null;
 }
 
 export interface StoredEvent extends EventSummary {

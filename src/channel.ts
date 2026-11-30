@@ -9,12 +9,22 @@ import {
   type IngestInput,
   type IngestResult,
   type ReplayResult,
+  type Sender,
   type ServerMessage,
   type StoredEvent,
 } from "./types";
 
 // Summary columns compute the body size in SQL so listing never loads bodies.
-const SUMMARY_COLUMNS = "id, received_at, method, path, headers, delivered, COALESCE(length(body), 0) AS size";
+const SUMMARY_COLUMNS =
+  "id, received_at, method, path, headers, delivered, COALESCE(length(body), 0) AS size, " +
+  "sender_ip, sender_country, sender_asn, sender_org";
+// Added after the first release; channels created before then get them when their object starts.
+const SENDER_COLUMNS = [
+  ["sender_ip", "TEXT"],
+  ["sender_country", "TEXT"],
+  ["sender_asn", "INTEGER"],
+  ["sender_org", "TEXT"],
+] as const;
 const EVENT_COLUMNS = `${SUMMARY_COLUMNS}, query, body, requeued`;
 
 interface SummaryRow extends Record<string, SqlStorageValue> {
@@ -25,6 +35,10 @@ interface SummaryRow extends Record<string, SqlStorageValue> {
   headers: string;
   delivered: number;
   size: number;
+  sender_ip: string | null;
+  sender_country: string | null;
+  sender_asn: number | null;
+  sender_org: string | null;
 }
 
 interface EventRow extends SummaryRow {
@@ -42,10 +56,33 @@ function toBase64(buf: ArrayBuffer): string {
   return btoa(bin);
 }
 
+// Null when nothing is known about the sender (older events, or a runtime without Cloudflare data such as the test pool).
+function toSender(r: SummaryRow): Sender | null {
+  const sender = { ip: r.sender_ip, country: r.sender_country, asn: r.sender_asn, organization: r.sender_org };
+  return Object.values(sender).every((v) => v === null) ? null : sender;
+}
+
 export class Channel extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    this.addSenderColumns();
+  }
+
+  // Adds the sender columns an older events table lacks. Objects without an
+  // events table (unknown ids) are left without storage.
+  private addSenderColumns(): void {
+    const { sql } = this.ctx.storage;
+    const existing = new Set(
+      sql
+        .exec<{ name: string }>("SELECT name FROM pragma_table_info('events')")
+        .toArray()
+        .map((c) => c.name),
+    );
+    if (existing.size === 0) return;
+    for (const [name, type] of SENDER_COLUMNS) {
+      if (!existing.has(name)) sql.exec(`ALTER TABLE events ADD COLUMN ${name} ${type}`);
+    }
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -172,7 +209,11 @@ export class Channel extends DurableObject<Env> {
         headers TEXT,
         body BLOB,
         delivered INTEGER DEFAULT 0,
-        requeued INTEGER DEFAULT 0
+        requeued INTEGER DEFAULT 0,
+        sender_ip TEXT,
+        sender_country TEXT,
+        sender_asn INTEGER,
+        sender_org TEXT
       )`,
     );
     sql.exec("CREATE INDEX IF NOT EXISTS events_received_at ON events (received_at)");
@@ -259,15 +300,22 @@ export class Channel extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     this.purgeExpired();
     if (this.eventCount() >= MAX_EVENTS) return "full";
+    // A Worker from before the sender columns sends none while a deploy is rolling out.
+    const sender: Partial<Sender> = input.sender ?? {};
     const { id } = sql
       .exec<{ id: number }>(
-        "INSERT INTO events (received_at, method, path, query, headers, body) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO events (received_at, method, path, query, headers, body, sender_ip, sender_country, sender_asn, sender_org) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         input.receivedAt,
         input.method,
         input.path,
         input.query,
         JSON.stringify(input.headers),
         input.body,
+        sender.ip ?? null,
+        sender.country ?? null,
+        sender.asn ?? null,
+        sender.organization ?? null,
       )
       .one();
     this.adjustEventCount(1);
@@ -371,6 +419,7 @@ export class Channel extends DurableObject<Env> {
       size: r.size,
       delivered: r.delivered === 1,
       hints: extractHints(JSON.parse(r.headers)),
+      sender: toSender(r),
     };
   }
 }

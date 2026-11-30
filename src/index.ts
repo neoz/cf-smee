@@ -1,5 +1,5 @@
 import { channelViewId, forwarderToken, isAuthorized, verifyForwarderToken } from "./auth";
-import { filterHeaders } from "./headers";
+import { extractSender, filterHeaders } from "./headers";
 import { isChannelId, newChannelId } from "./ids";
 import { MAX_BODY_BYTES } from "./types";
 import type { ChannelInfo, Env } from "./types";
@@ -79,6 +79,7 @@ async function handleIngest(req: Request, env: Env, url: URL, parts: string[]): 
     headers: filterHeaders(req.headers),
     body,
     receivedAt: Date.now(),
+    sender: extractSender(req),
   });
   if (result === "not_found") return error("not found", 404);
   if (result === "full") return error("channel is full", 429);

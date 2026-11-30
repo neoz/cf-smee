@@ -70,6 +70,20 @@ function eventKind(hints) {
   return "";
 }
 
+// Organization and country, enough to tell a real provider from someone else; "" when neither is known.
+function senderShort(sender) {
+  const s = sender || {};
+  return [s.organization, s.country].filter(Boolean).join(" · ");
+}
+
+// Every known detail of where the request came from; "" when nothing is known.
+function senderFull(sender) {
+  const s = sender || {};
+  const network = s.organization ? s.organization + (s.asn ? " (AS" + s.asn + ")" : "") : s.asn ? "AS" + s.asn : "";
+  const parts = [s.ip, network, s.country].filter(Boolean);
+  return parts.length ? "From " + parts.join(" · ") : "";
+}
+
 function stateBadge(delivered) {
   return el("span", { class: "state " + (delivered ? "delivered" : "queued"), text: delivered ? "Delivered" : "Queued" });
 }
@@ -111,6 +125,7 @@ function renderEvents() {
         "span",
         { class: "ev-line" },
         el("span", { class: "ev-kind", text: eventKind(ev.hints) }),
+        senderShort(ev.sender) ? el("span", { class: "ev-sender", text: senderShort(ev.sender) }) : null,
         el("span", { text: formatSize(ev.size) }),
         stateBadge(ev.delivered),
       ),
@@ -245,6 +260,7 @@ function renderDetail(ev) {
           deliveryState(ev.delivered),
           replayResult,
         ),
+        senderFull(ev.sender) ? el("div", { class: "detail-sender", text: senderFull(ev.sender) }) : null,
       ),
       copyButton(() => rawBody(ev), "Copy body"),
       replay,
