@@ -19,7 +19,9 @@ the README and explains the decision on the issue.
 
 - The Free plan allows 100,000 Worker requests per day, the same as DO
   requests. Every request to `/c/<id>` still invokes the Worker
-  (`wrangler.jsonc` `run_worker_first`), so after the proposed fix the same
+  (`wrangler.jsonc` `run_worker_first`), and so does every request to
+  `/api/*`, `/ws/*`, `/ui/*` or any path that is not a static file, even when
+  it is rejected with 401 or 404. So after the proposed fix the same
   100,000 requests from one client still stop the service, this time with
   error 1027 from the Worker limit.
 - DO duration (13,000 GB-s per day) is not the tighter limit: a made-up ID runs
@@ -28,14 +30,15 @@ the README and explains the decision on the issue.
 - `/c/:id` is the only anonymous route that reaches a DO: `/ws/:id` checks the
   forwarder token or admin token first (`src/index.ts:97`, `src/index.ts:100`),
   `/api` checks the admin token (`src/index.ts:106`), and `/ui` only reads
-  ASSETS.
+  ASSETS. This bounds the DO side only; the Worker quota can be used up
+  through any of these routes.
 - The deployment runs on `workers.dev` without a custom domain, so a WAF rate
   limiting rule is not available today.
 
 ## Goals
 
 - The README states that anyone who knows the Worker hostname can use up the
-  daily Worker request quota with requests to real or made-up channel IDs,
+  daily Worker request quota with requests to any path the Worker handles,
   that nothing inside the Worker prevents it, and how to mitigate it.
 - Issue #8 records why the HMAC fix was not made.
 
@@ -64,12 +67,13 @@ the README and explains the decision on the issue.
    request quota. The 500-event cap protects storage, not requests." with:
 
    > Anyone who knows the Worker hostname can use up the free plan's daily
-   > quota of 100,000 Worker requests by sending requests to `/c/<id>`, real
-   > or made up. The service then stops for every channel until 00:00 UTC.
-   > Nothing inside the Worker can prevent this, because every request that
-   > reaches it counts, even one it rejects. To mitigate, serve the Worker from
-   > a custom domain and add a WAF rate limiting rule for `/c/*`, or move to
-   > Workers Paid.
+   > quota of 100,000 Worker requests by sending requests to any path the
+   > Worker handles, such as `/c/<id>` with a made-up ID, `/api/...` without a
+   > token, or any path that is not a static file. The service then stops for
+   > every channel until 00:00 UTC. Nothing inside the Worker can prevent
+   > this, because every request that reaches it counts, even one it rejects.
+   > To mitigate, serve the Worker from a custom domain and add a WAF rate
+   > limiting rule for the whole hostname, or move to Workers Paid.
 
 2. Comment on #8 with the findings above and that the HMAC fix is not made.
 3. Branch `fix/8-document-request-quota-flood`, commit ending `Refs #8`, pull
